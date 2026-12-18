@@ -67,7 +67,9 @@ class _ActivityBarGraphState extends State<ActivityBarGraph> {
 
     if (widget.activity.trackingType == 'single') {
       final dayCheckIns = widget.checkIns.where((c) => _isSameDay(c.timestamp, day) && c.checked && !c.skipped).toList();
-      return dayCheckIns.isNotEmpty ? 1.0 : 0.0;
+      return widget.activity.targetCount > 0
+          ? (dayCheckIns.length / widget.activity.targetCount).clamp(0.0, 1.0)
+          : 0.0;
     } else if (widget.activity.trackingType == 'multiple') {
       final task = widget.tasks.firstWhere(
         (t) => _isSameDay(t.timestamp, day),
@@ -85,24 +87,6 @@ class _ActivityBarGraphState extends State<ActivityBarGraph> {
       }
       final checkedCount = task.subTasks.where((st) => st.checked).length;
       return (checkedCount / task.subTasks.length).clamp(0.0, 1.0);
-    } else if (widget.activity.trackingType == 'milestone') {
-      final milestoneTasks = widget.tasks.where((t) {
-        final taskDay = DateTime(t.timestamp.year, t.timestamp.month, t.timestamp.day);
-        return !taskDay.isAfter(day);
-      }).toList();
-
-      if (milestoneTasks.isEmpty) return 0.0;
-
-      double totalProgress = 0.0;
-      for (var t in milestoneTasks) {
-        if (t.subTasks.isEmpty) {
-          totalProgress += t.checked ? 1.0 : 0.0;
-        } else {
-          final completed = t.subTasks.where((st) => st.checked).length;
-          totalProgress += (completed / t.subTasks.length);
-        }
-      }
-      return (totalProgress / milestoneTasks.length).clamp(0.0, 1.0);
     }
     return 0.0;
   }
@@ -307,7 +291,7 @@ class _ActivityBarGraphState extends State<ActivityBarGraph> {
     Theme.of(context);
     final typeColor = widget.activity.trackingType == 'multiple'
         ? AppTheme.secondaryColor
-        : (widget.activity.trackingType == 'milestone' ? AppTheme.warningColor : AppTheme.primaryColor);
+        : AppTheme.primaryColor;
 
     final now = DateTime.now();
     final List<DateTime> trendsDates = List.generate(_daysWindow, (index) {

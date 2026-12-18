@@ -95,6 +95,40 @@ class ActivityService {
     }
   }
 
+  Future<void> resumeDuePausedActivities() async {
+    try {
+      final db = await (await _db).database;
+      final todayMidnight = AppDateUtils.startOfDay(DateTime.now());
+      final rows = await db.query(
+        'activities',
+        where: 'isActive = 0 AND resumeAt IS NOT NULL',
+      );
+
+      final batch = db.batch();
+      int count = 0;
+      for (final row in rows) {
+        final activity = Activity.fromMap(row['id'] as String, row);
+        final resumeAt = activity.resumeAt;
+        if (resumeAt == null) continue;
+        final resumeMidnight = AppDateUtils.startOfDay(resumeAt);
+        if (!todayMidnight.isBefore(resumeMidnight)) {
+          batch.update(
+            'activities',
+            {'isActive': 1, 'pausedAt': null, 'resumeAt': null},
+            where: 'id = ?',
+            whereArgs: [activity.id],
+          );
+          count++;
+        }
+      }
+      if (count > 0) {
+        await batch.commit(noResult: true);
+      }
+    } catch (e) {
+      debugPrint("Error in resumeDuePausedActivities: $e");
+    }
+  }
+
   Future<String> createActivity(
     String name, {
     required String trackingType,
@@ -152,17 +186,51 @@ class ActivityService {
       await _seedTodayTask(db, id, name, subTaskTemplates, now);
     }
 
+    DatabaseService.instance.notifyDataChanged('activities');
     return id;
   }
 
-  Future<void> toggleActivity(String id, bool isActive) async {
+  Future<void> toggleActivity(String id, bool isActive, {DateTime? resumeAt}) async {
     final db = await (await _db).database;
-    await db.update('activities', {'isActive': isActive ? 1 : 0}, where: 'id = ?', whereArgs: [id]);
+    final now = DateTime.now();
+    await db.update(
+      'activities',
+      {
+        'isActive': isActive ? 1 : 0,
+        'pausedAt': isActive ? null : now.millisecondsSinceEpoch,
+        'resumeAt': isActive || resumeAt == null ? null : resumeAt.millisecondsSinceEpoch,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    DatabaseService.instance.notifyDataChanged('activities');
+  }
+
+  Future<void> restartActivity(
+    String id, {
+    required DateTime startDate,
+    DateTime? endDate,
+  }) async {
+    final db = await (await _db).database;
+    await db.update(
+      'activities',
+      {
+        'isActive': 1,
+        'pausedAt': null,
+        'resumeAt': null,
+        'startDate': startDate.millisecondsSinceEpoch,
+        'endDate': endDate?.millisecondsSinceEpoch,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    DatabaseService.instance.notifyDataChanged('activities');
   }
 
   Future<void> toggleReminderEnabled(String id, bool enabled) async {
     final db = await (await _db).database;
     await db.update('activities', {'reminderEnabled': enabled ? 1 : 0}, where: 'id = ?', whereArgs: [id]);
+    DatabaseService.instance.notifyDataChanged('activities');
   }
 
   Future<void> updateActivity(
@@ -182,6 +250,8 @@ class ActivityService {
     double? weight,
     int? focusDuration,
     bool? isPomodoroFocusEnabled,
+    String? symbolType,
+    String? symbolValue,
   }) async {
     final db = await (await _db).database;
     final updates = <String, dynamic>{
@@ -201,6 +271,8 @@ class ActivityService {
     if (weight != null) updates['weight'] = weight;
     if (focusDuration != null) updates['focusDuration'] = focusDuration;
     if (isPomodoroFocusEnabled != null) updates['isPomodoroFocusEnabled'] = isPomodoroFocusEnabled ? 1 : 0;
+    if (symbolType != null) updates['symbolType'] = symbolType;
+    if (symbolValue != null) updates['symbolValue'] = symbolValue;
 
     await db.update('activities', updates, where: 'id = ?', whereArgs: [id]);
 
@@ -239,6 +311,7 @@ class ActivityService {
         await db.update('tasks', updatedTask.toMap(), where: 'id = ?', whereArgs: [updatedTask.id]);
       }
     }
+    DatabaseService.instance.notifyDataChanged('activities');
   }
 
   Future<Task?> getTaskById(String id) async {
@@ -294,6 +367,7 @@ class ActivityService {
       // Auto-reactivate parent activity
       await db.update('activities', {'isActive': 1}, where: 'id = ?', whereArgs: [activity.id]);
 
+      DatabaseService.instance.notifyDataChanged('tasks');
       return task;
     }
 
@@ -304,6 +378,7 @@ class ActivityService {
     final db = await (await _db).database;
     // Cascade handled by FK constraint in schema
     await db.delete('activities', where: 'id = ?', whereArgs: [id]);
+    DatabaseService.instance.notifyDataChanged('activities');
   }
 
   Future<void> updateActivitySymbols(
@@ -319,6 +394,7 @@ class ActivityService {
     if (category != null) updates['category'] = category;
     if (updates.isEmpty) return;
     await db.update('activities', updates, where: 'id = ?', whereArgs: [id]);
+    DatabaseService.instance.notifyDataChanged('activities');
   }
 
   // ─── Tasks — streams ──────────────────────────────────────────────────────
@@ -337,21 +413,6 @@ class ActivityService {
   Stream<List<Task>> getTasksForActivitiesStream(List<String> activityIds) {
     if (activityIds.isEmpty) return Stream.value(const <Task>[]);
     return _pollStream(() => _queryTasksForActivities(activityIds));
-  }
-
-  Stream<List<Task>> getCurrentAndRecentMilestoneTasksStream(Activity activity) {
-    if (activity.trackingType != 'milestone' || !activity.isActive) {
-      return Stream.value(const <Task>[]);
-    }
-    final cutoff = DateTime.now().subtract(const Duration(days: 3));
-    return _pollStream(() => _queryTasksForActivity(activity.id)).map((tasks) {
-      final sorted = tasks.where((t) => t.activityId == activity.id).toList()
-        ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
-      final currentId = sorted.isNotEmpty ? sorted.first.id : null;
-      return sorted
-          .where((t) => t.id == currentId || !t.checked || !t.timestamp.isBefore(cutoff))
-          .toList();
-    });
   }
 
   // ─── Tasks — queries ──────────────────────────────────────────────────────
@@ -420,6 +481,7 @@ class ActivityService {
     if (checked) {
       await _upsertCheckIn(db, activityId, cleanName, timestamp);
     }
+    DatabaseService.instance.notifyDataChanged('tasks');
     return newTask;
   }
 
@@ -432,6 +494,7 @@ class ActivityService {
     } else {
       await _deleteCheckInsForSubTask(db, task.activityId, task.taskName);
     }
+    DatabaseService.instance.notifyDataChanged('tasks');
   }
 
   Future<void> toggleTask(String id, bool checked) async {
@@ -452,6 +515,7 @@ class ActivityService {
     } else {
       await _deleteCheckInsForSubTask(db, task.activityId, task.taskName);
     }
+    DatabaseService.instance.notifyDataChanged('tasks');
   }
 
   Future<void> deleteTask(String id) async {
@@ -462,6 +526,7 @@ class ActivityService {
     final task = Task.fromMap(rows.first['id'] as String, rows.first);
     await db.delete('tasks', where: 'id = ?', whereArgs: [id]);
     await _deleteCheckInsForSubTask(db, task.activityId, task.taskName);
+    DatabaseService.instance.notifyDataChanged('tasks');
   }
 
   Future<void> updateTaskSymbols(String id, {String? symbolType, String? symbolValue}) async {
@@ -471,6 +536,7 @@ class ActivityService {
     if (symbolValue != null) updates['symbolValue'] = symbolValue;
     if (updates.isEmpty) return;
     await db.update('tasks', updates, where: 'id = ?', whereArgs: [id]);
+    DatabaseService.instance.notifyDataChanged('tasks');
   }
 
   // ─── Private helpers ──────────────────────────────────────────────────────

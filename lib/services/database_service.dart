@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 
@@ -17,6 +18,32 @@ class DatabaseService {
   static final DatabaseService instance = DatabaseService._();
 
   Database? _db;
+  final StreamController<String> _dataChangedController =
+      StreamController<String>.broadcast();
+  bool _suppressNotifications = false;
+
+  /// Broadcast stream emitting the source/table name whenever local data changes.
+  Stream<String> get onDataChanged => _dataChangedController.stream;
+
+  /// True while bulk restore/clear operations are suppressing change events.
+  bool get isSuppressingNotifications => _suppressNotifications;
+
+  /// Notifies listeners (e.g., debounced cloud backup) that local data changed.
+  void notifyDataChanged([String source = 'db']) {
+    if (_suppressNotifications || _dataChangedController.isClosed) return;
+    _dataChangedController.add(source);
+  }
+
+  /// Executes [action] while suppressing [onDataChanged] emissions.
+  Future<T> runWithoutNotifications<T>(Future<T> Function() action) async {
+    final prev = _suppressNotifications;
+    _suppressNotifications = true;
+    try {
+      return await action();
+    } finally {
+      _suppressNotifications = prev;
+    }
+  }
 
   /// Returns the open [Database], initializing it if needed.
   Future<Database> get database async {
@@ -34,7 +61,7 @@ class DatabaseService {
 
     return openDatabase(
       path,
-      version: 6,
+      version: 7,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
       // Enable WAL mode for better concurrent read performance
@@ -73,6 +100,8 @@ class DatabaseService {
         weight           REAL NOT NULL DEFAULT 1.0,
         focusDuration    INTEGER NOT NULL DEFAULT 25,
         isPomodoroFocusEnabled INTEGER NOT NULL DEFAULT 0,
+        pausedAt         INTEGER,
+        resumeAt         INTEGER,
         createdAt        INTEGER NOT NULL
       )
     ''');
@@ -125,7 +154,8 @@ class DatabaseService {
         repeat         INTEGER NOT NULL DEFAULT 1,
         isActive       INTEGER NOT NULL DEFAULT 1,
         alertThreshold REAL NOT NULL DEFAULT 0.7,
-        createdAt      INTEGER NOT NULL
+        createdAt      INTEGER NOT NULL,
+        updatedAt      INTEGER
       )
     ''');
 
@@ -155,42 +185,197 @@ class DatabaseService {
       )
     ''');
 
+    // Pomodoro focus sessions (Firebase pomodoro_sessions)
+    batch.execute('''
+      CREATE TABLE pomodoro_sessions (
+        id               TEXT PRIMARY KEY,
+        activityId       TEXT NOT NULL,
+        activityName     TEXT NOT NULL,
+        symbol           TEXT NOT NULL DEFAULT '',
+        durationMinutes  INTEGER NOT NULL DEFAULT 0,
+        status           TEXT NOT NULL DEFAULT 'completed',
+        startedAt        INTEGER,
+        completedAt      INTEGER,
+        updatedAt        INTEGER NOT NULL
+      )
+    ''');
+
+    // Day planner items (Firebase day_plans)
+    batch.execute('''
+      CREATE TABLE day_plans (
+        id           TEXT PRIMARY KEY,
+        title        TEXT NOT NULL,
+        priority     TEXT NOT NULL DEFAULT 'medium',
+        dateKey      TEXT NOT NULL,
+        isCompleted  INTEGER NOT NULL DEFAULT 0,
+        activityId   TEXT,
+        symbolValue  TEXT,
+        createdAt    INTEGER NOT NULL,
+        updatedAt    INTEGER NOT NULL
+      )
+    ''');
+
+    // Singleton user profile (Firebase profile/default_user)
+    batch.execute('''
+      CREATE TABLE user_profile (
+        id        TEXT PRIMARY KEY,
+        name      TEXT NOT NULL DEFAULT '',
+        email     TEXT NOT NULL DEFAULT '',
+        photoUrl  TEXT,
+        coins     INTEGER NOT NULL DEFAULT 0,
+        xp        INTEGER NOT NULL DEFAULT 0,
+        createdAt INTEGER NOT NULL,
+        updatedAt INTEGER NOT NULL
+      )
+    ''');
+
+    // Generic app settings key/value store
+    batch.execute('''
+      CREATE TABLE app_settings (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )
+    ''');
+
+    // Drive sync metadata key/value store
+    batch.execute('''
+      CREATE TABLE sync_metadata (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )
+    ''');
+
+    // Indexes for common offline queries
+    batch.execute('CREATE INDEX idx_checkins_activity_timestamp ON check_ins(activityId, timestamp)');
+    batch.execute('CREATE INDEX idx_tasks_activity_timestamp ON tasks(activityId, timestamp)');
+    batch.execute('CREATE INDEX idx_transactions_budget_expense ON transactions(budgetId, expenseDate)');
+    batch.execute('CREATE INDEX idx_pomodoro_sessions_started_at ON pomodoro_sessions(startedAt DESC)');
+    batch.execute('CREATE INDEX idx_day_plans_date_completed ON day_plans(dateKey, isCompleted)');
+
     await batch.commit(noResult: true);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 3) {
-      await db.execute('DROP TABLE IF EXISTS activities');
-      await db.execute('DROP TABLE IF EXISTS tasks');
-      await db.execute('DROP TABLE IF EXISTS check_ins');
-      await db.execute('DROP TABLE IF EXISTS budgets');
-      await db.execute('DROP TABLE IF EXISTS transactions');
-      await db.execute('DROP TABLE IF EXISTS budget_settings');
-      await _onCreate(db, newVersion);
-      return;
+      final tables = await _existingTables(db);
+      if (!tables.contains('activities')) {
+        await _onCreate(db, newVersion);
+        return;
+      }
+      // Best-effort legacy upgrade: preserve rows and add later columns.
+      await _addColumnIfMissing(db, 'activities', 'points', 'points INTEGER NOT NULL DEFAULT 10');
+      await _addColumnIfMissing(db, 'activities', 'weight', 'weight REAL NOT NULL DEFAULT 1.0');
+      await _addColumnIfMissing(db, 'activities', 'focusDuration', 'focusDuration INTEGER NOT NULL DEFAULT 25');
+      await _addColumnIfMissing(db, 'activities', 'isPomodoroFocusEnabled', 'isPomodoroFocusEnabled INTEGER NOT NULL DEFAULT 0');
+      if (tables.contains('tasks')) {
+        await _addColumnIfMissing(db, 'tasks', 'notes', 'notes TEXT');
+      }
+    } else {
+      if (oldVersion < 4) {
+        await _addColumnIfMissing(db, 'activities', 'points', 'points INTEGER NOT NULL DEFAULT 10');
+      }
+      if (oldVersion < 5) {
+        await _addColumnIfMissing(db, 'activities', 'weight', 'weight REAL NOT NULL DEFAULT 1.0');
+        await _addColumnIfMissing(db, 'activities', 'focusDuration', 'focusDuration INTEGER NOT NULL DEFAULT 25');
+        await _addColumnIfMissing(db, 'activities', 'isPomodoroFocusEnabled', 'isPomodoroFocusEnabled INTEGER NOT NULL DEFAULT 0');
+      }
+      if (oldVersion < 6) {
+        await _addColumnIfMissing(db, 'tasks', 'notes', 'notes TEXT');
+      }
     }
-    if (oldVersion < 4) {
-      // Add points column to existing activities table
-      await db.execute(
-        'ALTER TABLE activities ADD COLUMN points INTEGER NOT NULL DEFAULT 10',
-      );
+
+    if (oldVersion < 7) {
+      await _addColumnIfMissing(db, 'activities', 'pausedAt', 'pausedAt INTEGER');
+      await _addColumnIfMissing(db, 'activities', 'resumeAt', 'resumeAt INTEGER');
+      await _addColumnIfMissing(db, 'budgets', 'updatedAt', 'updatedAt INTEGER');
+      await _createPhase2Tables(db);
     }
-    if (oldVersion < 5) {
-      // Add weight, focusDuration, and isPomodoroFocusEnabled columns
-      await db.execute(
-        'ALTER TABLE activities ADD COLUMN weight REAL NOT NULL DEFAULT 1.0',
-      );
-      await db.execute(
-        'ALTER TABLE activities ADD COLUMN focusDuration INTEGER NOT NULL DEFAULT 25',
-      );
-      await db.execute(
-        'ALTER TABLE activities ADD COLUMN isPomodoroFocusEnabled INTEGER NOT NULL DEFAULT 0',
-      );
+  }
+
+  Future<Set<String>> _existingTables(Database db) async {
+    final rows = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type = 'table'",
+    );
+    return rows.map((r) => r['name'] as String).toSet();
+  }
+
+  Future<void> _addColumnIfMissing(
+    Database db,
+    String table,
+    String column,
+    String columnDefinition,
+  ) async {
+    final rows = await db.rawQuery('PRAGMA table_info($table)');
+    final exists = rows.any((r) => r['name'] == column);
+    if (!exists) {
+      await db.execute('ALTER TABLE $table ADD COLUMN $columnDefinition');
     }
-    if (oldVersion < 6) {
-      await db.execute(
-        'ALTER TABLE tasks ADD COLUMN notes TEXT',
-      );
-    }
+  }
+
+  Future<void> _createPhase2Tables(Database db) async {
+    final batch = db.batch();
+
+    batch.execute('''
+      CREATE TABLE IF NOT EXISTS pomodoro_sessions (
+        id               TEXT PRIMARY KEY,
+        activityId       TEXT NOT NULL,
+        activityName     TEXT NOT NULL,
+        symbol           TEXT NOT NULL DEFAULT '',
+        durationMinutes  INTEGER NOT NULL DEFAULT 0,
+        status           TEXT NOT NULL DEFAULT 'completed',
+        startedAt        INTEGER,
+        completedAt      INTEGER,
+        updatedAt        INTEGER NOT NULL
+      )
+    ''');
+
+    batch.execute('''
+      CREATE TABLE IF NOT EXISTS day_plans (
+        id           TEXT PRIMARY KEY,
+        title        TEXT NOT NULL,
+        priority     TEXT NOT NULL DEFAULT 'medium',
+        dateKey      TEXT NOT NULL,
+        isCompleted  INTEGER NOT NULL DEFAULT 0,
+        activityId   TEXT,
+        symbolValue  TEXT,
+        createdAt    INTEGER NOT NULL,
+        updatedAt    INTEGER NOT NULL
+      )
+    ''');
+
+    batch.execute('''
+      CREATE TABLE IF NOT EXISTS user_profile (
+        id        TEXT PRIMARY KEY,
+        name      TEXT NOT NULL DEFAULT '',
+        email     TEXT NOT NULL DEFAULT '',
+        photoUrl  TEXT,
+        coins     INTEGER NOT NULL DEFAULT 0,
+        xp        INTEGER NOT NULL DEFAULT 0,
+        createdAt INTEGER NOT NULL,
+        updatedAt INTEGER NOT NULL
+      )
+    ''');
+
+    batch.execute('''
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )
+    ''');
+
+    batch.execute('''
+      CREATE TABLE IF NOT EXISTS sync_metadata (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )
+    ''');
+
+    batch.execute('CREATE INDEX IF NOT EXISTS idx_checkins_activity_timestamp ON check_ins(activityId, timestamp)');
+    batch.execute('CREATE INDEX IF NOT EXISTS idx_tasks_activity_timestamp ON tasks(activityId, timestamp)');
+    batch.execute('CREATE INDEX IF NOT EXISTS idx_transactions_budget_expense ON transactions(budgetId, expenseDate)');
+    batch.execute('CREATE INDEX IF NOT EXISTS idx_pomodoro_sessions_started_at ON pomodoro_sessions(startedAt DESC)');
+    batch.execute('CREATE INDEX IF NOT EXISTS idx_day_plans_date_completed ON day_plans(dateKey, isCompleted)');
+
+    await batch.commit(noResult: true);
   }
 }

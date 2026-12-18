@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../utils/responsive.dart';
+import '../overlay/global_overlay_registry.dart';
 import 'app_spacers.dart';
 
 enum PageAlignment {
@@ -194,102 +195,125 @@ class FullScreenPage extends StatelessWidget {
     
     final hasDrawer = Scaffold.maybeOf(context)?.hasDrawer ?? false;
     final double statusBarHeight = MediaQuery.paddingOf(context).top;
-    final double headerPadding = (title != null || showBackButton || leading != null || hasDrawer)
-        ? (statusBarHeight + (headerSpacing ?? 72.0))
-        : 0.0;
 
-    Widget content;
-    if (isScrollable) {
-      final resolvedPadding = padding.resolve(TextDirection.ltr);
-      final double topGap = resolvedPadding.top + headerPadding;
-      
-      content = CustomScrollView(
-        physics: const BouncingScrollPhysics(),
-        slivers: [
-          if (topGap > 0) SliverToBoxAdapter(child: SizedBox(height: topGap)),
-          ...?slivers,
-          if (slivers == null)
-            SliverPadding(
-              padding: EdgeInsets.only(
-                left: resolvedPadding.left,
-                right: resolvedPadding.right,
-                bottom: resolvedPadding.bottom,
-                top: 0,
-              ),
-              sliver: SliverToBoxAdapter(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: mainAxis,
-                  crossAxisAlignment: crossAxis,
-                  children: children,
+    return ValueListenableBuilder<bool>(
+      valueListenable: GlobalOverlayRegistry.showBannerNotifier,
+      builder: (context, showBanner, _) {
+        final double bannerHeight = showBanner ? GlobalOverlayRegistry.bannerHeight : 0.0;
+
+        final double headerPadding = (title != null || showBackButton || leading != null || hasDrawer)
+            ? (statusBarHeight + (headerSpacing ?? 72.0) + bannerHeight)
+            : (showBanner ? (statusBarHeight + bannerHeight) : 0.0);
+
+        Widget content;
+        if (isScrollable) {
+          final resolvedPadding = padding.resolve(TextDirection.ltr);
+          final double topGap = resolvedPadding.top + headerPadding;
+          
+          content = CustomScrollView(
+            physics: const BouncingScrollPhysics(),
+            slivers: [
+              if (topGap > 0) SliverToBoxAdapter(child: SizedBox(height: topGap)),
+              ...?slivers,
+              if (slivers == null)
+                SliverPadding(
+                  padding: EdgeInsets.only(
+                    left: resolvedPadding.left,
+                    right: resolvedPadding.right,
+                    bottom: resolvedPadding.bottom,
+                    top: 0,
+                  ),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: mainAxis,
+                      crossAxisAlignment: crossAxis,
+                      children: children,
+                    ),
+                  ),
                 ),
+            ],
+          );
+        } else {
+          content = Padding(
+            padding: EdgeInsets.only(
+              top: padding.resolve(TextDirection.ltr).top + headerPadding,
+              left: padding.resolve(TextDirection.ltr).left,
+              right: padding.resolve(TextDirection.ltr).right,
+              bottom: padding.resolve(TextDirection.ltr).bottom,
+            ),
+            child: Align(
+              alignment: _getAlignment(),
+              child: Column(
+                mainAxisSize: MainAxisSize.max,
+                mainAxisAlignment: mainAxis,
+                crossAxisAlignment: crossAxis,
+                children: children,
               ),
             ),
-        ],
-      );
-    } else {
-      content = Padding(
-        padding: EdgeInsets.only(
-          top: padding.resolve(TextDirection.ltr).top + headerPadding,
-          left: padding.resolve(TextDirection.ltr).left,
-          right: padding.resolve(TextDirection.ltr).right,
-          bottom: padding.resolve(TextDirection.ltr).bottom,
-        ),
-        child: Align(
-          alignment: _getAlignment(),
-          child: Column(
-            mainAxisSize: MainAxisSize.max,
-            mainAxisAlignment: mainAxis,
-            crossAxisAlignment: crossAxis,
-            children: children,
+          );
+        }
+
+        if (useSafeArea && !((title != null || showBackButton || leading != null || hasDrawer))) {
+          content = SafeArea(child: content);
+        }
+
+        Widget body = Container(
+          width: Responsive.width(context),
+          height: Responsive.height(context),
+          decoration: showBackground
+              ? BoxDecoration(
+                  gradient: AppTheme.resolvedBackgroundGradient(context),
+                )
+              : null,
+          child: Stack(
+            children: [
+              if (backgroundWidgets != null) ...backgroundWidgets!,
+              content,
+              if (title != null || showBackButton || leading != null || hasDrawer || showBanner)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: RepaintBoundary(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (showBanner && GlobalOverlayRegistry.bannerBuilder != null)
+                          GlobalOverlayRegistry.bannerBuilder!(context),
+                        if (title != null || showBackButton || leading != null || hasDrawer)
+                          showBanner
+                              ? MediaQuery(
+                                  data: MediaQuery.of(context).copyWith(
+                                    padding: MediaQuery.of(context).padding.copyWith(top: 0),
+                                  ),
+                                  child: _buildHeader(context),
+                                )
+                              : _buildHeader(context),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
           ),
-        ),
-      );
-    }
+        );
 
-    if (useSafeArea && !((title != null || showBackButton || leading != null || hasDrawer))) {
-      content = SafeArea(child: content);
-    }
+        final mainBody = GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: () {
+            FocusScope.of(context).unfocus();
+          },
+          child: body,
+        );
 
-    Widget body = Container(
-      width: Responsive.width(context),
-      height: Responsive.height(context),
-      decoration: showBackground
-          ? BoxDecoration(
-              gradient: AppTheme.resolvedBackgroundGradient(context),
-            )
-          : null,
-      child: Stack(
-        children: [
-          if (backgroundWidgets != null) ...backgroundWidgets!,
-          content,
-          if (title != null || showBackButton || leading != null || hasDrawer)
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: RepaintBoundary(
-                child: _buildHeader(context),
-              ),
-            ),
-        ],
-      ),
-    );
+        if (!showScaffold) return mainBody;
 
-    final mainBody = GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onTap: () {
-        FocusScope.of(context).unfocus();
+        return Scaffold(
+          backgroundColor: Colors.transparent,
+          body: mainBody,
+          floatingActionButton: floatingActionButton,
+        );
       },
-      child: body,
-    );
-
-    if (!showScaffold) return mainBody;
-
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: mainBody,
-      floatingActionButton: floatingActionButton,
     );
   }
 }

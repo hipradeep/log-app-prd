@@ -5,7 +5,7 @@ class Activity {
   final String name;
   final bool isActive;
   final DateTime timestamp;
-  final String trackingType; // 'single', 'multiple', or 'milestone'
+  final String trackingType; // 'single' or 'multiple'
   final int targetCount;
   final bool reminderEnabled;
 
@@ -36,8 +36,14 @@ class Activity {
   // Whether Pomodoro focus mode is enabled for this activity
   final bool isPomodoroFocusEnabled;
 
+  // Timestamp when the activity was paused (null if active)
+  final DateTime? pausedAt;
+
+  // Optional scheduled date to automatically resume a paused activity
+  final DateTime? resumeAt;
+
   /// Whether this activity type supports sub-tasks.
-  bool get hasSubTasks => trackingType == 'multiple' || trackingType == 'milestone';
+  bool get hasSubTasks => trackingType == 'multiple';
 
   bool get skippable => _skippable ?? false;
 
@@ -63,6 +69,8 @@ class Activity {
     this.weight = 1.0,
     this.focusDuration = 25,
     this.isPomodoroFocusEnabled = false,
+    this.pausedAt,
+    this.resumeAt,
   }) : _skippable = skippable;
 
   // ─── SQLite serialization ─────────────────────────────────────────────────
@@ -90,15 +98,16 @@ class Activity {
       'weight': weight,
       'focusDuration': focusDuration,
       'isPomodoroFocusEnabled': isPomodoroFocusEnabled ? 1 : 0,
+      'pausedAt': pausedAt != null ? DbUtils.dateToMs(pausedAt!) : null,
+      'resumeAt': resumeAt != null ? DbUtils.dateToMs(resumeAt!) : null,
     };
   }
 
   factory Activity.fromMap(String id, Map<String, dynamic> map) {
     // Migrate legacy trackingType values
     String rawType = map['trackingType'] as String? ?? 'single';
-    if (rawType == 'daily' || rawType == 'habit') rawType = 'single';
+    if (rawType == 'daily' || rawType == 'habit' || rawType == 'goal' || rawType == 'milestone') rawType = 'single';
     if (rawType == 'routine') rawType = 'multiple';
-    if (rawType == 'goal') rawType = 'milestone';
 
     // repeatDays — may be stored as JSON string or raw List
     List<int> parsedRepeatDays;
@@ -144,6 +153,8 @@ class Activity {
       weight: (map['weight'] as num?)?.toDouble() ?? 1.0,
       focusDuration: (map['focusDuration'] as num?)?.toInt() ?? 25,
       isPomodoroFocusEnabled: (map['isPomodoroFocusEnabled'] == 1 || map['isPomodoroFocusEnabled'] == true),
+      pausedAt: DbUtils.msToDateNullable(map['pausedAt'] as int?),
+      resumeAt: DbUtils.msToDateNullable(map['resumeAt'] as int?),
     );
   }
 
@@ -171,6 +182,8 @@ class Activity {
     double? weight,
     int? focusDuration,
     bool? isPomodoroFocusEnabled,
+    DateTime? pausedAt,
+    DateTime? resumeAt,
   }) {
     return Activity(
       id: id ?? this.id,
@@ -194,6 +207,8 @@ class Activity {
       weight: weight ?? this.weight,
       focusDuration: focusDuration ?? this.focusDuration,
       isPomodoroFocusEnabled: isPomodoroFocusEnabled ?? this.isPomodoroFocusEnabled,
+      pausedAt: pausedAt ?? this.pausedAt,
+      resumeAt: resumeAt ?? this.resumeAt,
     );
   }
 
@@ -222,6 +237,8 @@ class Activity {
       'weight': weight,
       'focusDuration': focusDuration,
       'isPomodoroFocusEnabled': isPomodoroFocusEnabled,
+      'pausedAt': pausedAt?.toIso8601String(),
+      'resumeAt': resumeAt?.toIso8601String(),
     };
   }
 
@@ -233,7 +250,7 @@ class Activity {
       timestamp: json['timestamp'] != null
           ? DateTime.parse(json['timestamp'] as String)
           : DateTime.now(),
-      trackingType: json['trackingType'] as String? ?? 'single',
+      trackingType: (json['trackingType'] as String?) == 'multiple' ? 'multiple' : 'single',
       targetCount: json['targetCount'] as int? ?? 1,
       reminderEnabled: json['reminderEnabled'] as bool? ?? true,
       repeatDays: (json['repeatDays'] as List<dynamic>?)?.map((e) => e as int).toList() ?? const [1, 2, 3, 4, 5, 6, 7],
@@ -250,6 +267,8 @@ class Activity {
       weight: (json['weight'] as num?)?.toDouble() ?? 1.0,
       focusDuration: (json['focusDuration'] as num?)?.toInt() ?? 25,
       isPomodoroFocusEnabled: json['isPomodoroFocusEnabled'] as bool? ?? false,
+      pausedAt: json['pausedAt'] != null ? DateTime.parse(json['pausedAt'] as String) : null,
+      resumeAt: json['resumeAt'] != null ? DateTime.parse(json['resumeAt'] as String) : null,
     );
   }
 }

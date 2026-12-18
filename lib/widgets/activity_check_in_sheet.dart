@@ -10,9 +10,8 @@ import '../models/check_in.dart';
 import '../models/task.dart';
 import '../services/activity_service.dart';
 import '../services/check_in_service.dart';
-import 'activity_heatmap.dart';
-import 'activity_bar_graph.dart';
-import 'activity_burnup_chart.dart';
+import 'activity_streak_card.dart';
+import 'party_celebration_overlay.dart';
 import 'app_toast.dart';
 
 class ActivityCheckInSheet extends StatefulWidget {
@@ -85,99 +84,99 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: DraggableScrollableSheet(
-        initialChildSize: 0.8,
-        minChildSize: 0.5,
-        maxChildSize: 0.95,
-        expand: false,
-        builder: (context, scrollController) {
-          Theme.of(context);
-          return Container(
-            decoration: BoxDecoration(
-              color: AppTheme.background(context).withValues(alpha: 0.95),
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-              border: Border.all(color: AppTheme.borderColor(context), width: 1),
-              boxShadow: [
-                BoxShadow(
-                  color: AppTheme.shadowColor(context),
-                  blurRadius: 40,
-                  offset: const Offset(0, -10),
-                ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
-              child: StreamBuilder<List<CheckIn>>(
-                  stream: _checkInsStream,
-                  builder: (context, snapshot) {
-                    if (snapshot.hasError) {
-                      return const Center(
-                        child: Text('Error loading history', style: TextStyle(color: AppTheme.errorColor)),
-                      );
-                    }
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return Center(
-                        child: CircularProgressIndicator(color: AppTheme.primaryColor),
-                      );
-                    }
-                    final checkIns = snapshot.data ?? [];
-
-                    return StreamBuilder<List<Task>>(
-                      stream: _tasksStream,
-                      builder: (context, tasksSnapshot) {
-                        if (tasksSnapshot.hasError) {
-                          return const Center(
-                            child: Text('Error loading tasks', style: TextStyle(color: AppTheme.errorColor)),
-                          );
-                        }
-                        if (tasksSnapshot.connectionState == ConnectionState.waiting) {
-                          return Center(
-                            child: CircularProgressIndicator(color: AppTheme.primaryColor),
-                          );
-                        }
-                        final tasks = tasksSnapshot.data ?? [];
-                        return _buildSheetContent(scrollController, checkIns, tasks);
-                      },
-                    );
-                  },
-                ),
+      child: RepaintBoundary(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+          ),
+          child: Material(
+            color: AppTheme.background(context).withValues(alpha: 0.97),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+            clipBehavior: Clip.antiAlias,
+            elevation: 8,
+            shadowColor: AppTheme.shadowColor(context),
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+                border: Border.all(color: AppTheme.borderColor(context), width: 1),
               ),
+              child: StreamBuilder<List<CheckIn>>(
+              stream: _checkInsStream,
+              initialData: const <CheckIn>[],
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('Error loading history', style: TextStyle(color: AppTheme.errorColor)),
+                  );
+                }
+                final checkIns = snapshot.data ?? const <CheckIn>[];
+
+                return StreamBuilder<List<Task>>(
+                  stream: _tasksStream,
+                  initialData: const <Task>[],
+                  builder: (context, tasksSnapshot) {
+                    if (tasksSnapshot.hasError) {
+                      return const Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text('Error loading tasks', style: TextStyle(color: AppTheme.errorColor)),
+                      );
+                    }
+                    final tasks = tasksSnapshot.data ?? const <Task>[];
+                    return _buildSheetContent(checkIns, tasks);
+                  },
+                );
+              },
             ),
-          );
-        },
+          ),
+        ),
       ),
+    ),
     );
   }
 
-  Widget _buildSheetContent(ScrollController scrollController, List<CheckIn> checkIns, List<Task> tasks) {
+  List<String> get _effectiveSubTaskTemplates {
+    if (widget.activity.subTaskTemplates.isNotEmpty) {
+      return widget.activity.subTaskTemplates;
+    }
+    if (widget.activity.trackingType == 'single') {
+      final time = widget.activity.scheduledTime ?? '';
+      return ['${widget.activity.name}|$time'];
+    }
+    return const [];
+  }
+
+  bool get _usesSubTaskTemplates =>
+      widget.activity.trackingType == 'multiple' ||
+      widget.activity.trackingType == 'single';
+
+  Widget _buildSheetContent(List<CheckIn> checkIns, List<Task> tasks) {
     // Calculate today's completed check-ins
     final todayCheckIns = checkIns.where((c) => _isToday(c.timestamp) && c.checked).toList();
     
-    final todayTask = widget.activity.trackingType == 'multiple'
+    final todayTask = _usesSubTaskTemplates
         ? tasks.firstWhere(
             (s) => _isToday(s.timestamp) && s.subTasks.isNotEmpty,
             orElse: () => Task(id: '', activityId: '', taskName: '', timestamp: DateTime.now(), checked: false),
           )
         : null;
 
-    final todayCount = widget.activity.trackingType == 'multiple'
+    final todayCount = _usesSubTaskTemplates
         ? todayTask!.subTasks.where((s) => s.checked).length
-        : (widget.activity.trackingType == 'milestone'
-            ? tasks.where((s) => _isToday(s.timestamp) && s.checked).length
-            : todayCheckIns.length);
+        : todayCheckIns.length;
 
-    final targetCount = widget.activity.trackingType == 'multiple'
-        ? (todayTask!.id.isNotEmpty ? todayTask.subTasks.length : widget.activity.subTaskTemplates.length)
+    final targetCount = _usesSubTaskTemplates
+        ? (todayTask!.id.isNotEmpty ? todayTask.subTasks.length : _effectiveSubTaskTemplates.length)
         : widget.activity.targetCount;
 
     final isMultiple = targetCount > 1;
     final bool isCompleted = todayCount >= targetCount;
 
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
         const VGapMd(),
         // Drawer drag handle
@@ -202,44 +201,35 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      widget.activity.name,
+                      widget.activity.symbolValue != null &&
+                              widget.activity.symbolValue!.isNotEmpty
+                          ? '${widget.activity.symbolValue!} ${widget.activity.name}'
+                          : widget.activity.name,
                       style: AppTheme.headingMedium.copyWith(fontSize: 24),
                       overflow: TextOverflow.ellipsis,
                     ),
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          isMultiple || widget.activity.trackingType == 'milestone'
-                              ? 'Target: $targetCount times per day (${_getDayLabelCapitalized()}: $todayCount)'
-                              : 'Daily check-in',
-                          style: AppTheme.bodyMedium.copyWith(color: AppTheme.textSecondaryColor(context), fontSize: 13),
-                        ),
-                        if ((widget.activity.trackingType == 'single' ||
-                                widget.activity.trackingType == 'milestone') &&
-                            widget.activity.scheduledTime != null &&
-                            widget.activity.scheduledTime!.isNotEmpty) ...[
+                    const VGapXs(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.withValues(alpha: 0.22),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('⭐', style: TextStyle(fontSize: 13)),
+                          const HGapXs(),
                           Text(
-                            '  •  ',
-                            style: AppTheme.bodyMedium.copyWith(
-                                color: AppTheme.textSecondaryColor(context).withValues(alpha: 0.5), fontSize: 13),
-                          ),
-                          Icon(
-                            Icons.access_time_rounded,
-                            size: 13,
-                            color: AppTheme.primaryAccentColor(context),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            _formatTimeString(widget.activity.scheduledTime!),
-                            style: AppTheme.bodyMedium.copyWith(
-                              color: AppTheme.primaryAccentColor(context),
-                              fontWeight: FontWeight.bold,
+                            '+${widget.activity.points}',
+                            style: const TextStyle(
+                              color: Color(0xFFB45309),
                               fontSize: 13,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ],
-                      ],
+                      ),
                     ),
                   ],
                 ),
@@ -261,29 +251,37 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
         Divider(color: AppTheme.borderColor(context), height: 1, indent: 24, endIndent: 24),
         const VGapMd(),
 
-        Expanded(
-          child: ListView(
-            // Detached scrollController to prevent keyboard focus-stealing
-            controller: null,
+        Flexible(
+          child: SingleChildScrollView(
             physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            children: [
-              // 1. Current Check-In Section
-              if (widget.activity.trackingType == 'single') ...[
+            padding: EdgeInsets.fromLTRB(
+              24,
+              0,
+              24,
+              MediaQuery.paddingOf(context).bottom + 20,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+              // Streak & weekly progress card
+              RepaintBoundary(
+                child: ActivityStreakCard(
+                  activity: widget.activity,
+                  checkIns: checkIns,
+                  tasks: tasks,
+                  referenceDate: _targetDate,
+                ),
+              ),
+              const VGapLg(),
+
+              // 1. Current Check-In Section (only for legacy single activities without subTaskTemplates)
+              if (widget.activity.trackingType == 'single' && !_usesSubTaskTemplates) ...[
                 _buildCurrentCheckInCard(isCompleted, todayCount, targetCount, isMultiple, todayCheckIns, tasks),
                 const VGapLg(),
               ],
-              
 
-
-              // Progress indicator for check-ins (single, multiple, or milestone)
-              if (widget.activity.trackingType == 'single' || isMultiple || widget.activity.trackingType == 'milestone') ...[
-                _buildProgressBar(todayCount, targetCount),
-                const VGapLg(),
-              ],
-              
               // Tasks checklist section (if activity has tasks enabled)
-              if (widget.activity.hasSubTasks) ...[
+              if (_usesSubTaskTemplates) ...[
                 _buildSubTasksSection(tasks),
                 const VGapLg(),
               ],
@@ -294,52 +292,8 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
                 const VGapLg(),
               ],
               
-              // Activity details graph
-              if (widget.activity.trackingType == 'single')
-                ActivityHeatmap(
-                  activity: widget.activity,
-                  checkIns: checkIns,
-                  tasks: tasks,
-                  heatmapWeeks: 12,
-                )
-              else if (widget.activity.trackingType == 'multiple')
-                ActivityBarGraph(
-                  activity: widget.activity,
-                  checkIns: checkIns,
-                  tasks: tasks,
-                  daysWindow: 7,
-                  showWindowButtons: false,
-                )
-              else
-                ActivityBurnupChart(
-                  activity: widget.activity,
-                  checkIns: checkIns,
-                  tasks: tasks,
-                  daysWindow: 7,
-                  showTitle: false,
-                ),
-              const VGapLg(),
-              
-              // 2. History Section Title
-              Row(
-                children: [
-                  const IconSm(Icons.history_rounded, color: AppTheme.textSecondary),
-                  const HGapSm(),
-                  Text(
-                    'History Logs'.toUpperCase(),
-                    style: AppTheme.bodySmall.copyWith(
-                      color: AppTheme.textSecondary,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.0,
-                    ),
-                  ),
-                ],
-              ),
-              const VGapMd(),
-
-              // 3. History Checklist List
-              _buildHistorySection(checkIns, tasks),
-            ],
+              ],
+            ),
           ),
         ),
       ],
@@ -352,8 +306,20 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
         ? DateFormat('h:mm a').format(todayCheckIns.first.timestamp)
         : DateFormat('h:mm a').format(_now);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+    final Widget card = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: isCompleted
+            ? AppTheme.primaryColor.withValues(alpha: 0.08)
+            : AppTheme.surface(context).withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: isCompleted
+              ? AppTheme.primaryColor.withValues(alpha: 0.25)
+              : AppTheme.borderColor(context),
+          width: 1.2,
+        ),
+      ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -364,7 +330,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  isMultiple || widget.activity.trackingType == 'milestone' ? 'Daily Progress' : 'Daily Habit Check-in',
+                  isMultiple ? 'Daily Progress' : 'Daily Habit Check-in',
                   style: TextStyle(
                     color: AppTheme.textPrimaryColor(context),
                     fontWeight: FontWeight.w600,
@@ -373,7 +339,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
                 ),
                 const VGapXs(),
                 Text(
-                  isMultiple || widget.activity.trackingType == 'milestone'
+                  isMultiple
                       ? '$todayCount of $targetCount logged ${_getDayLabel()}'
                       : (isCompleted ? 'Checked in ${_getDayLabel()} at $formattedTime' : 'Not checked in yet ${_getDayLabel()}'),
                   style: AppTheme.bodySmall.copyWith(
@@ -386,38 +352,52 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
           const HGapMd(),
           
           // Action Checkbox/Button on the right
-          if (widget.activity.trackingType != 'milestone')
-            GestureDetector(
-              onTap: !_isLogAllowed() ? null : () => _handleTodayCheckIn(isCompleted, todayCheckIns, tasks),
-              child: Opacity(
-                opacity: !_isLogAllowed() ? 0.5 : 1.0,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: 24,
-                  height: 24,
-                  decoration: BoxDecoration(
-                    shape: widget.activity.trackingType == 'single' ? BoxShape.rectangle : BoxShape.circle,
-                    borderRadius: widget.activity.trackingType == 'single' ? BorderRadius.circular(6) : null,
-                    color: isCompleted ? AppTheme.primaryColor : Colors.transparent,
-                    border: Border.all(
-                      color: isCompleted ? AppTheme.primaryColor : AppTheme.textSecondaryColor(context).withValues(alpha: 0.5),
-                      width: 2,
-                    ),
-                  ),
-                  child: widget.activity.trackingType == 'single'
-                      ? (isCompleted
-                          ? Icon(Icons.check, size: 14, color: AppTheme.selectedChipTextColor(context))
-                          : null)
-                      : Icon(
-                          Icons.add,
-                          size: 14,
-                          color: isCompleted ? AppTheme.selectedChipTextColor(context) : AppTheme.primaryAccentColor(context),
-                        ),
+          GestureDetector(
+            onTap: !_isLogAllowed() ? null : () => _handleTodayCheckIn(isCompleted, todayCheckIns, tasks),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                shape: widget.activity.trackingType == 'single' ? BoxShape.rectangle : BoxShape.circle,
+                borderRadius: widget.activity.trackingType == 'single' ? BorderRadius.circular(6) : null,
+                color: isCompleted
+                    ? AppTheme.primaryColor.withValues(alpha: !_isLogAllowed() ? 0.5 : 1.0)
+                    : Colors.transparent,
+                border: Border.all(
+                  color: isCompleted
+                      ? AppTheme.primaryColor.withValues(alpha: !_isLogAllowed() ? 0.5 : 1.0)
+                      : AppTheme.textSecondaryColor(context).withValues(alpha: !_isLogAllowed() ? 0.25 : 0.5),
+                  width: 2,
                 ),
               ),
+              child: widget.activity.trackingType == 'single'
+                  ? (isCompleted
+                      ? Icon(
+                          Icons.check,
+                          size: 14,
+                          color: AppTheme.selectedChipTextColor(context)
+                              .withValues(alpha: !_isLogAllowed() ? 0.5 : 1.0),
+                        )
+                      : null)
+                  : Icon(
+                      Icons.add,
+                      size: 14,
+                      color: (isCompleted
+                              ? AppTheme.selectedChipTextColor(context)
+                              : AppTheme.primaryAccentColor(context))
+                          .withValues(alpha: !_isLogAllowed() ? 0.5 : 1.0),
+                    ),
             ),
+          ),
         ],
       ),
+    );
+
+    return _SwipeCoverPill(
+      enabled: _isLogAllowed(),
+      onTriggered: () => _handleTodayCheckIn(isCompleted, todayCheckIns, tasks),
+      child: card,
     );
   }
 
@@ -573,7 +553,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
                             const VGapXs(),
                             Text(
                               item.subTaskName!.contains('|')
-                                  ? (widget.activity.trackingType == 'multiple'
+                                  ? (_usesSubTaskTemplates
                                       ? 'Task: ${item.subTaskName!.split('|').first} (${_formatTimeString(item.subTaskName!.split('|').last)})'
                                       : 'Task: ${item.subTaskName!.split('|').first}')
                                   : 'Task: ${item.subTaskName}',
@@ -625,7 +605,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
       try {
         await _checkInService.deleteCheckIn(item.id);
         
-        if (widget.activity.trackingType == 'multiple') {
+        if (_usesSubTaskTemplates) {
           // Find the corresponding container Task in loaded tasks
           final taskForDay = tasks.firstWhere(
             (s) => _isSameDay(s.timestamp, item.timestamp) && s.subTasks.isNotEmpty,
@@ -644,25 +624,6 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
               final updatedTask = taskForDay.copyWith(subTasks: updatedSubTasks, checked: allChecked);
               await _activityService.updateTask(updatedTask);
             }
-          }
-        } else if (widget.activity.trackingType == 'milestone') {
-          // Find the milestone task by matching name
-          final milestoneTask = tasks.firstWhere(
-            (t) {
-              final cleanTaskName = t.taskName.contains('|') ? t.taskName.split('|').first : t.taskName;
-              final cleanSubTaskName = item.subTaskName != null && item.subTaskName!.contains('|')
-                  ? item.subTaskName!.split('|').first
-                  : item.subTaskName;
-              return cleanTaskName == cleanSubTaskName && t.checked;
-            },
-            orElse: () => Task(id: '', activityId: '', taskName: '', timestamp: item.timestamp, checked: false),
-          );
-          if (milestoneTask.id.isNotEmpty) {
-            final updatedTask = milestoneTask.copyWith(
-              checked: false,
-              completionTime: null,
-            );
-            await _activityService.updateTask(updatedTask);
           }
         }
       } catch (e) {
@@ -754,7 +715,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
     );
 
     // For multiple activity sync subtasks logic
-    if (widget.activity.trackingType == 'multiple') {
+    if (_usesSubTaskTemplates) {
       final todayTask = tasks.firstWhere(
         (s) => _isToday(s.timestamp) && s.subTasks.isNotEmpty,
         orElse: () => Task(id: '', activityId: '', taskName: '', timestamp: checkInNow, checked: false),
@@ -762,7 +723,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
 
       if (todayTask.id.isEmpty) {
         // Create today's container and check all subtasks
-        final List<SubTask> initialSubTasks = widget.activity.subTaskTemplates.map((template) {
+        final List<SubTask> initialSubTasks = _effectiveSubTaskTemplates.map((template) {
           final parts = template.split('|');
           final title = parts.first;
           final timeStr = parts.length > 1 ? parts.last : null;
@@ -847,7 +808,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
   Widget _buildSubTasksSection(List<Task> tasks) {
     final List<_SubTaskUiItem> uiItems = [];
 
-    if (widget.activity.trackingType == 'multiple') {
+    if (_usesSubTaskTemplates) {
       // Find today's container Task document
       final todayTask = tasks.firstWhere(
         (s) => _isToday(s.timestamp) && s.subTasks.isNotEmpty,
@@ -856,7 +817,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
 
       if (todayTask.id.isEmpty) {
         // Container not created in Firestore yet: show templates as unchecked
-        for (var template in widget.activity.subTaskTemplates) {
+        for (var template in _effectiveSubTaskTemplates) {
           final parts = template.split('|');
           final title = parts.first;
           final timeStr = parts.length > 1 ? parts.last : null;
@@ -871,7 +832,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
       } else {
         // Show subtasks from today's container Task
         for (var st in todayTask.subTasks) {
-          final isTemplate = widget.activity.subTaskTemplates.any((t) => t.split('|').first == st.title);
+          final isTemplate = _effectiveSubTaskTemplates.any((t) => t.split('|').first == st.title);
           uiItems.add(_SubTaskUiItem(
             name: st.title,
             checked: st.checked,
@@ -881,25 +842,9 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
           ));
         }
       }
-    } else {
-      // Milestone: show today's tasks
-      final todayTasks = tasks.where((s) => _isToday(s.timestamp)).toList();
-      for (var s in todayTasks) {
-        uiItems.add(_SubTaskUiItem(
-          name: s.taskName,
-          checked: s.checked,
-          subTaskId: s.id,
-          isTemplate: false,
-          scheduledTime: s.scheduledTime,
-        ));
-      }
     }
 
-    // For milestone, show only active (unchecked) tasks
-    final displayItems = widget.activity.trackingType == 'milestone'
-        ? uiItems.where((i) => !i.checked).toList()
-        : uiItems;
-
+    final displayItems = uiItems;
     final checkedCount = uiItems.where((i) => i.checked).length;
 
     return Column(
@@ -927,9 +872,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Center(
               child: Text(
-                widget.activity.trackingType == 'milestone'
-                    ? 'No pending tasks for today.'
-                    : 'No tasks defined for this activity.',
+                'No tasks defined for this activity.',
                 style: AppTheme.bodySmall.copyWith(fontStyle: FontStyle.italic),
               ),
             ),
@@ -943,21 +886,19 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
                   final index = entry.key;
                   final item = entry.value;
                   final isLast = index == displayItems.length - 1;
-                  final isMilestoneCustom = widget.activity.trackingType == 'milestone' && !item.isTemplate && item.subTaskId != null;
 
                   final Widget itemContainer = Container(
-                    margin: EdgeInsets.only(bottom: isLast ? 0 : 8),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                     decoration: BoxDecoration(
                       color: item.checked 
                           ? AppTheme.primaryColor.withValues(alpha: 0.08) 
                           : AppTheme.surface(context).withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(24),
                       border: Border.all(
                         color: item.checked 
                             ? AppTheme.primaryColor.withValues(alpha: 0.25) 
                             : AppTheme.borderColor(context),
-                        width: 1,
+                        width: 1.2,
                       ),
                     ),
                     child: Row(
@@ -977,7 +918,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              if (widget.activity.trackingType == 'multiple' && item.scheduledTime != null && item.scheduledTime!.isNotEmpty) ...[
+                              if (_usesSubTaskTemplates && item.scheduledTime != null && item.scheduledTime!.isNotEmpty) ...[
                                 const HGapSm(),
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -997,7 +938,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
                                             ? AppTheme.textSecondaryColor(context).withValues(alpha: 0.4)
                                             : AppTheme.primaryAccentColor(context),
                                       ),
-                                      const SizedBox(width: 4),
+                                      const HGapXs(),
                                       Text(
                                         _formatTimeString(item.scheduledTime!),
                                         style: TextStyle(
@@ -1015,34 +956,38 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
                             ],
                           ),
                         ),
-                        const HGapMd(),
+                        const HGapSm(),
                         GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: !_isLogAllowed() ? null : () {
                             _toggleSubTask(item, tasks);
                           },
-                          child: Opacity(
-                            opacity: !_isLogAllowed() ? 0.5 : 1.0,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 200),
-                                width: 20,
-                                height: 20,
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(5),
-                                  color: item.checked ? AppTheme.primaryColor : Colors.transparent,
-                                  border: Border.all(
-                                    color: item.checked 
-                                        ? AppTheme.primaryColor 
-                                        : AppTheme.textSecondaryColor(context).withValues(alpha: 0.5),
-                                    width: 2,
-                                  ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              width: 22,
+                              height: 22,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: item.checked
+                                    ? AppTheme.primaryColor.withValues(alpha: !_isLogAllowed() ? 0.5 : 1.0)
+                                    : Colors.transparent,
+                                border: Border.all(
+                                  color: item.checked
+                                      ? AppTheme.primaryColor.withValues(alpha: !_isLogAllowed() ? 0.5 : 1.0)
+                                      : AppTheme.textSecondaryColor(context).withValues(alpha: !_isLogAllowed() ? 0.25 : 0.5),
+                                  width: 2,
                                 ),
-                                child: item.checked
-                                    ? Icon(Icons.check, size: 13, color: AppTheme.selectedChipTextColor(context))
-                                    : null,
                               ),
+                              child: item.checked
+                                  ? Icon(
+                                      Icons.check,
+                                      size: 13,
+                                      color: AppTheme.selectedChipTextColor(context)
+                                          .withValues(alpha: !_isLogAllowed() ? 0.5 : 1.0),
+                                    )
+                                  : null,
                             ),
                           ),
                         ),
@@ -1050,15 +995,14 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
                     ),
                   );
 
-                  if (isMilestoneCustom) {
-                    return GestureDetector(
-                      onLongPress: () {
-                        // Custom milestone details are managed on Milestones Tab, here we just show/check it.
-                      },
+                  return Padding(
+                    padding: EdgeInsets.only(bottom: isLast ? 0 : 8),
+                    child: _SwipeCoverPill(
+                      enabled: _isLogAllowed(),
+                      onTriggered: () => _toggleSubTask(item, tasks),
                       child: itemContainer,
-                    );
-                  }
-                  return itemContainer;
+                    ),
+                  );
                 }),
                 if (checkedCount > 0) ...[
                   const VGapSm(),
@@ -1109,6 +1053,9 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
     if (!_isLogAllowed()) return;
 
     final newChecked = !item.checked;
+    if (newChecked) {
+      PartyCelebrationOverlay.show(context);
+    }
     final checkInNow = DateTime(
       _targetDate.year,
       _targetDate.month,
@@ -1118,7 +1065,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
       DateTime.now().second,
     );
 
-    if (widget.activity.trackingType == 'multiple') {
+    if (_usesSubTaskTemplates) {
       // Find today's container Task
       final todayTask = tasks.firstWhere(
         (s) => _isToday(s.timestamp) && s.subTasks.isNotEmpty,
@@ -1128,7 +1075,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
       try {
         if (todayTask.id.isEmpty) {
           // Create a new Task container for today with all templates
-          final List<SubTask> initialSubTasks = widget.activity.subTaskTemplates.map((template) {
+          final List<SubTask> initialSubTasks = _effectiveSubTaskTemplates.map((template) {
             final parts = template.split('|');
             final title = parts.first;
             final timeStr = parts.length > 1 ? parts.last : null;
@@ -1216,19 +1163,6 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
           SnackBar(content: Text('Failed to toggle sub-task: $e'), backgroundColor: AppTheme.errorColor),
         );
       }
-    } else {
-      // Milestone standard toggle
-      if (item.subTaskId != null) {
-        await _activityService.toggleTask(item.subTaskId!, newChecked);
-        if (newChecked) {
-          if (!mounted) return;
-          AppToast.show(
-            context: context,
-            message: "Rewarded ${widget.activity.points} Stars! ⭐",
-            backgroundColor: Colors.amber[800],
-          );
-        }
-      }
     }
   }
 
@@ -1269,6 +1203,86 @@ class _HistoryItem {
     required this.isSubTask,
     required this.originalObject,
   });
+}
+
+class _SwipeCoverPill extends StatefulWidget {
+  final Widget child;
+  final bool enabled;
+  final VoidCallback onTriggered;
+
+  const _SwipeCoverPill({
+    required this.child,
+    required this.enabled,
+    required this.onTriggered,
+  });
+
+  @override
+  State<_SwipeCoverPill> createState() => _SwipeCoverPillState();
+}
+
+class _SwipeCoverPillState extends State<_SwipeCoverPill> {
+  double _dragOffset = 0.0;
+
+  void _finishDrag(double width) {
+    final progress = (_dragOffset.abs() / width).clamp(0.0, 1.0);
+    if (progress >= 0.45) {
+      widget.onTriggered();
+    }
+    setState(() {
+      _dragOffset = 0.0;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth > 0 ? constraints.maxWidth : 300.0;
+        final progress = (_dragOffset.abs() / width).clamp(0.0, 1.0);
+        final fromLeft = _dragOffset >= 0;
+
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragUpdate: widget.enabled
+              ? (details) {
+                  setState(() {
+                    _dragOffset = (_dragOffset + details.delta.dx * 1.6).clamp(-width, width);
+                  });
+                }
+              : null,
+          onHorizontalDragEnd: widget.enabled ? (_) => _finishDrag(width) : null,
+          onHorizontalDragCancel: widget.enabled ? () => _finishDrag(width) : null,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: Stack(
+              children: [
+                widget.child,
+                if (_dragOffset != 0.0)
+                  Positioned.fill(
+                    child: Align(
+                      alignment: fromLeft ? Alignment.centerLeft : Alignment.centerRight,
+                      child: Container(
+                        width: width * progress,
+                        color: AppTheme.successColor.withValues(alpha: 0.28),
+                        alignment: fromLeft ? Alignment.centerLeft : Alignment.centerRight,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: progress > 0.12
+                            ? const Icon(
+                                Icons.check_rounded,
+                                color: AppTheme.successColor,
+                                size: 20,
+                              )
+                            : null,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 

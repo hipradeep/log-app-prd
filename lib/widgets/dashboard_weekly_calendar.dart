@@ -4,22 +4,18 @@ import '../models/activity.dart';
 import '../models/check_in.dart';
 import '../models/task.dart';
 import 'app_spacers.dart';
-import '../services/milestone_service.dart';
-import '../services/service_locator.dart';
 
 class DashboardWeeklyCalendar extends StatelessWidget {
   final List<Activity> activities;
   final List<CheckIn> checkIns;
   final List<Task> subTasks;
-  final MilestoneService milestoneService;
 
-  DashboardWeeklyCalendar({
+  const DashboardWeeklyCalendar({
     super.key,
     required this.activities,
     required this.checkIns,
     required this.subTasks,
-    MilestoneService? milestoneService,
-  }) : milestoneService = milestoneService ?? getIt<MilestoneService>();
+  });
 
   bool _isSameDay(DateTime d1, DateTime d2) {
     return d1.year == d2.year && d1.month == d2.month && d1.day == d2.day;
@@ -85,34 +81,37 @@ class DashboardWeeklyCalendar extends StatelessWidget {
                 final isFuture = day.isAfter(DateTime(now.year, now.month, now.day));
 
                 // Calculate completion for this day
-                int completed = 0;
+                double totalWeight = 0.0;
+                double weightedCompletionSum = 0.0;
+
                 for (var activity in activities) {
-                  final bool isDone;
-                  if (activity.trackingType == 'milestone') {
-                    isDone = milestoneService.isMilestoneCompletedOnDay(activity, subTasks, day);
+                  final double completionRateOfActivity;
+                  if (activity.trackingType == 'multiple') {
+                    final dayTask = subTasks.firstWhere(
+                      (s) => s.activityId == activity.id && _isSameDay(s.timestamp, day),
+                      orElse: () => Task(id: '', activityId: '', taskName: '', timestamp: day, checked: false),
+                    );
+                    final totalSub = dayTask.subTasks.length;
+                    final checkedSub = dayTask.subTasks.where((st) => st.checked).length;
+                    completionRateOfActivity = totalSub > 0 ? checkedSub / totalSub : 0.0;
                   } else {
-                    final int todayCount;
-                    if (activity.trackingType == 'multiple') {
-                      final dayTask = subTasks.firstWhere(
-                        (s) => s.activityId == activity.id && _isSameDay(s.timestamp, day),
-                        orElse: () => Task(id: '', activityId: '', taskName: '', timestamp: day, checked: false),
-                      );
-                      todayCount = dayTask.subTasks.where((st) => st.checked).length;
-                    } else {
-                      todayCount = checkIns
-                          .where((c) =>
-                              c.activityId == activity.id &&
-                              _isSameDay(c.timestamp, day) &&
-                              c.checked)
-                          .length;
-                    }
-                    isDone = todayCount >= activity.targetCount;
+                    final todayCount = checkIns
+                        .where((c) =>
+                            c.activityId == activity.id &&
+                            _isSameDay(c.timestamp, day) &&
+                            c.checked)
+                        .length;
+                    completionRateOfActivity = activity.targetCount > 0
+                        ? (todayCount / activity.targetCount).clamp(0.0, 1.0)
+                        : 0.0;
                   }
-                  if (isDone) completed++;
+
+                  weightedCompletionSum += (completionRateOfActivity * activity.weight);
+                  totalWeight += activity.weight;
                 }
 
                 final double completionRate =
-                    activities.isNotEmpty ? completed / activities.length : 0.0;
+                    totalWeight > 0 ? weightedCompletionSum / totalWeight : 0.0;
 
                 return _DashboardDayCircle(
                   label: dayLabels[index],

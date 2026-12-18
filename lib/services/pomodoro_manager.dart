@@ -9,6 +9,7 @@ import 'activity_service.dart';
 import 'note_service.dart';
 import 'service_locator.dart';
 import 'notification_service.dart';
+import 'pomodoro_history_service.dart';
 
 class PomodoroManager with WidgetsBindingObserver {
   static final PomodoroManager instance = PomodoroManager._internal();
@@ -28,8 +29,11 @@ class PomodoroManager with WidgetsBindingObserver {
   bool allowPause = true;
   bool isRestrictMode = true;
   List<String>? focusedSubTaskIds;
-  Task? milestoneTask;
+  Task? activeTask;
   DateTime? startTime;
+  String? _historySessionId;
+  DateTime? _historyStartedAt;
+  static const int _minimumSessionSeconds = 120;
 
   Timer? _timer;
   final ValueNotifier<int> secondsNotifier = ValueNotifier<int>(0);
@@ -46,7 +50,7 @@ class PomodoroManager with WidgetsBindingObserver {
     required bool allowPause,
     required bool isRestrictMode,
     List<String>? focusedSubTaskIds,
-    Task? milestoneTask,
+    Task? activeTask,
     int? initialSecondsRemaining,
     bool? initialIsRunning,
   }) {
@@ -60,7 +64,7 @@ class PomodoroManager with WidgetsBindingObserver {
     this.allowPause = allowPause;
     this.isRestrictMode = isRestrictMode;
     this.focusedSubTaskIds = focusedSubTaskIds;
-    this.milestoneTask = milestoneTask;
+    this.activeTask = activeTask;
     isCompleted = false;
     startTime = DateTime.now().subtract(Duration(seconds: totalSeconds - secondsRemaining));
 
@@ -85,6 +89,7 @@ class PomodoroManager with WidgetsBindingObserver {
       if (secondsRemaining > 0) {
         secondsRemaining--;
         secondsNotifier.value = secondsRemaining;
+        _maybeBeginHistorySession();
       } else {
         t.cancel();
         _handleSessionComplete();
@@ -96,6 +101,67 @@ class PomodoroManager with WidgetsBindingObserver {
     _startTimer();
   }
 
+  void _maybeBeginHistorySession() {
+    if (activity == null || _historySessionId != null) return;
+    final elapsedSeconds = totalSeconds - secondsRemaining;
+    if (elapsedSeconds >= _minimumSessionSeconds) {
+      _beginHistorySession();
+    }
+  }
+
+  void _beginHistorySession() {
+    if (activity == null || _historySessionId != null) return;
+    final started = startTime ?? DateTime.now();
+    final id = '${activity!.id}_${started.millisecondsSinceEpoch}';
+    _historySessionId = id;
+    _historyStartedAt = started;
+    PomodoroHistoryService.recordSession(
+      id: id,
+      activityId: activity!.id,
+      activityName: activity!.name,
+      symbol: activity!.symbolValue ?? '🎯',
+      durationMinutes: totalSeconds ~/ 60,
+      status: 'in_progress',
+      startedAt: started,
+    ).catchError((e) {
+      debugPrint('Failed to start Pomodoro session history: $e');
+    });
+  }
+
+  void _finalizeHistorySession(
+    String status, {
+    required int elapsedSeconds,
+    required int durationMinutes,
+    DateTime? completedAt,
+  }) {
+    final currentActivity = activity;
+    if (_historySessionId != null && elapsedSeconds < _minimumSessionSeconds) {
+      PomodoroHistoryService.deleteSession(_historySessionId!).catchError((e) {
+        debugPrint('Failed to discard short Pomodoro session: $e');
+      });
+    }
+    final id = _historySessionId;
+    final started = _historyStartedAt ?? startTime ?? DateTime.now();
+    _historySessionId = null;
+    _historyStartedAt = null;
+    if (currentActivity == null || elapsedSeconds < _minimumSessionSeconds) {
+      return;
+    }
+    final sessionId = id ?? '${currentActivity.id}_${started.millisecondsSinceEpoch}';
+    PomodoroHistoryService.recordSession(
+      id: sessionId,
+      activityId: currentActivity.id,
+      activityName: currentActivity.name,
+      symbol: currentActivity.symbolValue ?? '🎯',
+      durationMinutes: durationMinutes,
+      status: status,
+      startedAt: started,
+      completedAt: completedAt ?? DateTime.now(),
+    ).catchError((e) {
+      debugPrint('Failed to record Pomodoro session history: $e');
+    });
+  }
+
   void pauseTimer() {
     _timer?.cancel();
     isRunning = false;
@@ -105,6 +171,14 @@ class PomodoroManager with WidgetsBindingObserver {
   }
 
   void resetTimer() {
+    final elapsedSeconds = totalSeconds - secondsRemaining;
+    if (!isCompleted && elapsedSeconds > 0) {
+      _finalizeHistorySession(
+        'cancelled',
+        elapsedSeconds: elapsedSeconds,
+        durationMinutes: (elapsedSeconds / 60).ceil().clamp(1, 9999).toInt(),
+      );
+    }
     _timer?.cancel();
     _cancelBackgroundNotifications();
     secondsRemaining = totalSeconds;
@@ -118,6 +192,14 @@ class PomodoroManager with WidgetsBindingObserver {
   }
 
   void cancelTimer() {
+    final elapsedSeconds = totalSeconds - secondsRemaining;
+    if (!isCompleted && elapsedSeconds > 0) {
+      _finalizeHistorySession(
+        'cancelled',
+        elapsedSeconds: elapsedSeconds,
+        durationMinutes: (elapsedSeconds / 60).ceil().clamp(1, 9999).toInt(),
+      );
+    }
     _timer?.cancel();
     _cancelBackgroundNotifications();
     isRunning = false;
@@ -156,10 +238,17 @@ class PomodoroManager with WidgetsBindingObserver {
 
     if (activity == null) return;
 
-    // Auto-complete (check off) the focused subtask or parent milestone task on focus completion
+    _finalizeHistorySession(
+      'completed',
+      elapsedSeconds: totalSeconds,
+      durationMinutes: (totalSeconds / 60).ceil(),
+      completedAt: DateTime.now(),
+    );
+
+    // Auto-complete (check off) the focused subtask or parent task on focus completion
     if (activity!.hasSubTasks) {
       final activityService = getIt<ActivityService>();
-      final taskId = milestoneTask?.id ?? activity!.id;
+      final taskId = activeTask?.id ?? activity!.id;
       activityService.getTaskById(taskId).then((task) {
         if (task != null) {
           final focusedIds = focusedSubTaskIds;
@@ -204,15 +293,13 @@ class PomodoroManager with WidgetsBindingObserver {
           activityService.updateTask(updatedTask);
         }
       }).catchError((e) {
-        debugPrint('Error updating focus milestone task check: $e');
+        debugPrint('Error updating focus task check: $e');
       });
     }
 
     if (!trackSession) return;
     final minutes = totalSeconds ~/ 60;
-    final String displayName = (activity!.trackingType == 'milestone' && activity!.category != null)
-        ? '${activity!.category} - ${activity!.name}'
-        : activity!.name;
+    final String displayName = activity!.name;
 
     getIt<NoteService>()
         .createEntry(

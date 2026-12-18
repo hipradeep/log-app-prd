@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:log/core/core_ui.dart';
 import '../models/note_entity.dart';
-import '../theme/app_theme.dart';
-import 'app_spacers.dart';
 
 class NoteOptionsSheet extends StatelessWidget {
   final NoteEntity entry;

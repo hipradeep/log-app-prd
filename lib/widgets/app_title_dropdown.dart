@@ -15,7 +15,6 @@ class AppTitleDropdown<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Theme.of(context);
     return DropdownButtonHideUnderline(
       child: DropdownButton<T>(
         value: value,

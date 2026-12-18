@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import '../theme/app_theme.dart';
-import '../widgets/full_screen_page.dart';
-import '../widgets/app_spacers.dart';
-import '../widgets/app_popup_menu_button.dart';
+import 'package:log/core/core_ui.dart';
 import '../models/budget.dart';
 import '../controllers/budget_controller.dart';
 import 'add_budget_screen.dart';
@@ -177,7 +174,7 @@ class _ManageBudgetScreenState extends State<ManageBudgetScreen> {
           if (_controller.isLoading) {
             return Center(
               child: Padding(
-                padding: EdgeInsets.all(32),
+                padding: const EdgeInsets.all(32),
                 child: CircularProgressIndicator(color: AppTheme.primaryColor),
               ),
             );
@@ -520,15 +517,6 @@ class _BudgetCard extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  // ignore: unused_element — kept for future use when repeatDays chip is re-enabled
-  String _getRepeatDaysLabel(List<int> days) {
-    const dayLabelsShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    if (days.length == 7) return 'Every day';
-    if (days.length == 5 && !days.contains(6) && !days.contains(7)) return 'Weekdays';
-    if (days.length == 2 && days.contains(6) && days.contains(7)) return 'Weekends';
-    return days.map((d) => dayLabelsShort[d - 1][0]).join(', ');
   }
 
   String _formatScheduledTime(String timeStr) {

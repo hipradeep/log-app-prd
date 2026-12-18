@@ -1,14 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart' hide TextDirection;
-import '../theme/app_theme.dart';
-import '../widgets/full_screen_page.dart';
-import '../widgets/app_spacers.dart';
+import 'package:log/core/core_ui.dart';
 import '../models/note_entity.dart';
-
-import '../widgets/app_popup_menu_button.dart';
 import '../services/note_service.dart';
-import '../widgets/app_toast.dart';
 
 class MoodItem {
   final String emoji;
@@ -53,9 +48,20 @@ class NoteWriteController extends ChangeNotifier {
     tags = existingEntry?.tags ?? <String>[];
     
     final titleText = existingEntry?.title ?? initialTitle ?? '';
+    final contentText = existingEntry?.content ?? '';
     
-    titleController = TextEditingController(text: titleText);
-    contentController = TextEditingController(text: existingEntry?.content ?? '');
+    titleController = TextEditingController.fromValue(
+      TextEditingValue(
+        text: titleText,
+        selection: TextSelection.collapsed(offset: titleText.length),
+      ),
+    );
+    contentController = TextEditingController.fromValue(
+      TextEditingValue(
+        text: contentText,
+        selection: TextSelection.collapsed(offset: contentText.length),
+      ),
+    );
     titleFocusNode = FocusNode();
     contentFocusNode = FocusNode();
     timestamp = existingEntry?.timestamp ?? DateTime.now();
@@ -251,7 +257,7 @@ class _NoteWriteScreenState extends State<NoteWriteScreen> with WidgetsBindingOb
     if (_writeController.isDirty) {
       try {
         if (id == null) {
-          final newId = await _noteService.createEntry(title, content, mood, tags, isPinned: pinned);
+          final newId = await _noteService.addEntry(title, content, mood, tags, isPinned: pinned);
           _writeController.markAsSaved(
             id: newId,
             title: title,
@@ -291,7 +297,7 @@ class _NoteWriteScreenState extends State<NoteWriteScreen> with WidgetsBindingOb
       _isExplicitlySavingOrDeleting = true;
       try {
         if (id == null) {
-          await _noteService.createEntry(title, content, mood, tags, isPinned: pinned);
+          await _noteService.addEntry(title, content, mood, tags, isPinned: pinned);
         } else {
           await _noteService.updateEntry(id, title, content, mood, tags, isPinned: pinned);
         }
@@ -300,8 +306,6 @@ class _NoteWriteScreenState extends State<NoteWriteScreen> with WidgetsBindingOb
       }
     }
   }
-
-
 
   void _handleDelete() {
     showDialog(
@@ -387,84 +391,82 @@ class _NoteWriteScreenState extends State<NoteWriteScreen> with WidgetsBindingOb
           isScrollable: true,
           title: widget.existingEntry != null ? 'Edit note' : 'New note',
           showBackButton: true,
-
-        actions: [
-
-          Transform.translate(
-            offset: const Offset(8, 0),
-            child: ListenableBuilder(
-              listenable: _writeController,
-              builder: (context, _) {
-                return AppPopupMenuButton(
-                  onSelected: (value) {
-                    if (value == 'pin') {
-                      _writeController.togglePin();
-                    } else if (value == 'delete') {
-                      _handleDelete();
-                    }
-                  },
-                  itemBuilder: (BuildContext context) => [
-                    PopupMenuItem<String>(
-                      value: 'pin',
-                      child: Row(
-                        children: [
-                          Icon(
-                            _writeController.isPinned
-                                ? Icons.push_pin_rounded
-                                : Icons.push_pin_outlined,
-                            color: _writeController.isPinned
-                                ? AppTheme.primaryColor
-                                : Theme.of(context).iconTheme.color,
-                            size: 20,
-                          ),
-                          const HGapSm(),
-                          Text(_writeController.isPinned ? 'Unpin Note' : 'Pin Note'),
-                        ],
-                      ),
-                    ),
-                    if (widget.existingEntry != null)
-                      const PopupMenuItem<String>(
-                        value: 'delete',
+          actions: [
+            Transform.translate(
+              offset: const Offset(8, 0),
+              child: ListenableBuilder(
+                listenable: _writeController,
+                builder: (context, _) {
+                  return AppPopupMenuButton(
+                    onSelected: (value) {
+                      if (value == 'pin') {
+                        _writeController.togglePin();
+                      } else if (value == 'delete') {
+                        _handleDelete();
+                      }
+                    },
+                    itemBuilder: (BuildContext context) => [
+                      PopupMenuItem<String>(
+                        value: 'pin',
                         child: Row(
                           children: [
-                            Icon(Icons.delete_outline_rounded, color: AppTheme.errorColor, size: 20),
-                            HGapSm(),
-                            Text('Delete Note', style: TextStyle(color: AppTheme.errorColor)),
+                            Icon(
+                              _writeController.isPinned
+                                  ? Icons.push_pin_rounded
+                                  : Icons.push_pin_outlined,
+                              color: _writeController.isPinned
+                                  ? AppTheme.primaryColor
+                                  : Theme.of(context).iconTheme.color,
+                              size: 20,
+                            ),
+                            const HGapSm(),
+                            Text(_writeController.isPinned ? 'Unpin Note' : 'Pin Note'),
                           ],
                         ),
                       ),
-                  ],
-                );
-              },
+                      if (widget.existingEntry != null)
+                        const PopupMenuItem<String>(
+                          value: 'delete',
+                          child: Row(
+                            children: [
+                              Icon(Icons.delete_outline_rounded, color: AppTheme.errorColor, size: 20),
+                              HGapSm(),
+                              Text('Delete Note', style: TextStyle(color: AppTheme.errorColor)),
+                            ],
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
             ),
-          ),
-        ],
-        children: [
-          const VGapSm(),
-          Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                NoteTitleField(controller: _writeController),
-                Divider(color: AppTheme.borderColor(context), height: 1),
-                const VGapXs(),
-                NoteDateField(controller: _writeController),
-                const VGapSm(),
-                NoteMoodSelector(controller: _writeController, moods: _moods),
-                const VGapSm(),
-                Divider(color: AppTheme.borderColor(context), height: 1),
-                const VGapMd(),
-                NoteContentField(controller: _writeController),
-                const VGapXl(),
-              ],
+          ],
+          children: [
+            const VGapSm(),
+            Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  NoteTitleField(controller: _writeController),
+                  Divider(color: AppTheme.borderColor(context), height: 1),
+                  const VGapXs(),
+                  NoteDateField(controller: _writeController),
+                  const VGapSm(),
+                  NoteMoodSelector(controller: _writeController, moods: _moods),
+                  const VGapSm(),
+                  Divider(color: AppTheme.borderColor(context), height: 1),
+                  const VGapMd(),
+                  NoteContentField(controller: _writeController),
+                  const VGapXl(),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
-}
+    );
+  }
 }
 
 class NoteTitleField extends StatelessWidget {
@@ -741,4 +743,3 @@ class NoteMoodSelector extends StatelessWidget {
     );
   }
 }
-

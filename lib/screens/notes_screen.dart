@@ -1,18 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import '../theme/app_theme.dart';
+import 'package:log/core/core_ui.dart';
+import 'package:log/core/core_services.dart';
 import '../models/note_entity.dart';
 import '../controllers/note_controller.dart';
 import 'note_write_screen.dart';
-import '../services/cache_service.dart';
-import '../widgets/app_spacers.dart';
-import '../widgets/app_premium_fab.dart';
-import '../widgets/app_provider.dart';
-import '../widgets/full_screen_page.dart';
-import '../widgets/glow_blob.dart';
 import '../widgets/grid_toggle_button.dart';
 import '../widgets/note_options_sheet.dart';
-import '../widgets/app_empty_state.dart';
 
 class NotesScreen extends StatefulWidget {
   const NotesScreen({super.key});
@@ -57,52 +51,52 @@ class _NotesScreenState extends State<NotesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     return AppProvider<NoteController>(
       notifier: _controller,
       child: Stack(
         children: [
-          Positioned.fill(
-            child: FullScreenPage(
-              showScaffold: false,
-              isScrollable: false,
-              title: 'Notes',
-              padding: EdgeInsets.zero,
-              actions: [
-                GridToggleButton(
-                  isGridView: _isGridView,
-                  onTap: _toggleGridView,
+          FullScreenPage(
+            showScaffold: false,
+            isScrollable: false,
+            title: 'Notes',
+            padding: EdgeInsets.zero,
+            actions: [
+              GridToggleButton(
+                isGridView: _isGridView,
+                onTap: _toggleGridView,
+              ),
+            ],
+            backgroundWidgets: [
+              GlowBlob(
+                top: -40,
+                left: -40,
+                size: 220,
+                color: AppTheme.primaryColor,
+                opacity: 0.08,
+              ),
+              GlowBlob(
+                bottom: -50,
+                right: -50,
+                size: 260,
+                color: AppTheme.secondaryColor,
+                opacity: 0.05,
+              ),
+            ],
+            children: [
+              Expanded(
+                child: ListenableBuilder(
+                  listenable: _controller,
+                  builder: (context, _) => _buildBody(context),
                 ),
-              ],
-              backgroundWidgets: [
-                GlowBlob(
-                  top: -40,
-                  left: -40,
-                  size: 220,
-                  color: AppTheme.primaryColor,
-                  opacity: 0.08,
-                ),
-                GlowBlob(
-                  bottom: -50,
-                  right: -50,
-                  size: 260,
-                  color: AppTheme.secondaryColor,
-                  opacity: 0.05,
-                ),
-              ],
-              children: [
-                Expanded(
-                  child: ListenableBuilder(
-                    listenable: _controller,
-                    builder: (context, _) => _buildBody(context),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
           ListenableBuilder(
             listenable: _controller,
             builder: (context, _) {
-              if (!_controller.isLoading && _controller.errorMessage == null) {
+              final hasNotes = _controller.notes.isNotEmpty;
+              if (hasNotes && !_controller.isLoading && _controller.errorMessage == null) {
                 return AppPremiumFab(
                   right: 24,
                   onPressed: _onFabPressed,
@@ -136,10 +130,20 @@ class _NotesScreenState extends State<NotesScreen> {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24),
         child: Center(
-          child: Text(
-            'Failed to load data:\n${_controller.errorMessage}',
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: AppTheme.errorColor),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Failed to load notes:\n${_controller.errorMessage}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppTheme.errorColor),
+              ),
+              const VGapMd(),
+              TextButton(
+                onPressed: _controller.refresh,
+                child: const Text('Retry'),
+              ),
+            ],
           ),
         ),
       );
@@ -157,60 +161,56 @@ class _NotesScreenState extends State<NotesScreen> {
 
     final pinnedNotes = _controller.pinnedNotes;
     final groupedJournals = _controller.groupedJournals;
-
-    return NotificationListener<ScrollNotification>(
-      onNotification: (scrollInfo) {
-        if (scrollInfo.metrics.pixels >= scrollInfo.metrics.maxScrollExtent - 200) {
-          _controller.loadMore();
-        }
-        return false;
-      },
-      child: ListView(
-        padding: const EdgeInsets.only(left: 24, right: 24, top: 0, bottom: 100),
-        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-        children: [
-          // ── PINNED SECTION ──────────────────────────────────────────
-          if (pinnedNotes.isNotEmpty) ...[
+    final sections = <Widget>[
+      if (pinnedNotes.isNotEmpty) ...[
+        Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 8),
+          child: Row(
+            children: [
+              Icon(Icons.push_pin_rounded, size: 13, color: AppTheme.primaryColor),
+              const HGapSm(),
+              Text(
+                'PINNED',
+                style: AppTheme.bodySmall.copyWith(
+                  color: AppTheme.primaryColor,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1.2,
+                ),
+              ),
+            ],
+          ),
+        ),
+        _buildListOrGrid(context, pinnedNotes, _controller),
+      ],
+      ...groupedJournals.entries.expand((entry) => [
             Padding(
               padding: const EdgeInsets.only(top: 8, bottom: 8),
-              child: Row(
-                children: [
-                  Icon(Icons.push_pin_rounded, size: 13, color: AppTheme.primaryColor),
-                  const HGapSm(),
-                  Text(
-                    'PINNED',
-                    style: AppTheme.bodySmall.copyWith(
-                      color: AppTheme.primaryColor,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.2,
-                    ),
-                  ),
-                ],
+              child: Text(
+                entry.key.toUpperCase(),
+                style: AppTheme.bodySmall.copyWith(
+                  color: AppTheme.primaryAccentColor(context),
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1.2,
+                ),
               ),
             ),
-            _buildListOrGrid(context, pinnedNotes, _controller),
-          ],
-          // ── DATE-GROUPED UNPINNED SECTIONS ───────────────────────────
-          ...groupedJournals.entries.map((entry) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 8, bottom: 8),
-                  child: Text(
-                    entry.key.toUpperCase(),
-                    style: AppTheme.bodySmall.copyWith(
-                      color: AppTheme.primaryAccentColor(context),
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.2,
-                    ),
-                  ),
-                ),
-                _buildListOrGrid(context, entry.value, _controller),
-              ],
-            );
-          }),
-        ],
+            _buildListOrGrid(context, entry.value, _controller),
+          ]),
+    ];
+
+    return RefreshIndicator(
+      onRefresh: _controller.refresh,
+      color: AppTheme.primaryColor,
+      child: ListView.builder(
+        padding: EdgeInsets.only(
+          left: 24,
+          right: 24,
+          top: 0,
+          bottom: MediaQuery.paddingOf(context).bottom + 100,
+        ),
+        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+        itemCount: sections.length,
+        itemBuilder: (context, index) => sections[index],
       ),
     );
   }
@@ -266,9 +266,19 @@ class _NotesScreenState extends State<NotesScreen> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: Column(children: leftColumn)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: leftColumn,
+                ),
+              ),
               const HGapMd(),
-              Expanded(child: Column(children: rightColumn)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: rightColumn,
+                ),
+              ),
             ],
           ),
         );
@@ -449,26 +459,26 @@ class _NoteCard extends StatelessWidget {
                           decoration: BoxDecoration(
                             color: AppTheme.backgroundColor.withValues(alpha: 0.05),
                             borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          tag,
+                          style: AppTheme.bodyMicro.copyWith(
+                            color: const Color(0xFF4A4A4A),
+                            fontWeight: FontWeight.w600,
                           ),
-                          child: Text(
-                            tag,
-                            style: AppTheme.bodyMicro.copyWith(
-                              color: const Color(0xFF4A4A4A),
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        );
-                      }),
-                    ],
-                  ),
-                ],
-              ),
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ],
             ),
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 
   void _showOptions(BuildContext context) {
     showModalBottomSheet(

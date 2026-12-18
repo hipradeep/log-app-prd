@@ -83,6 +83,8 @@ class Budget {
   final bool repeat;
   final bool isActive;
   final double alertThreshold; // 0.0–1.0
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
 
   Budget({
     required this.id,
@@ -98,6 +100,8 @@ class Budget {
     this.repeat = true,
     this.isActive = true,
     this.alertThreshold = 0.7,
+    this.createdAt,
+    this.updatedAt,
   });
 
   // ─── Business logic ───────────────────────────────────────────────────────
@@ -134,6 +138,14 @@ class Budget {
   bool isOverBudget(List<Transaction> allTransactions) =>
       spentForCurrentPeriod(allTransactions) > limit;
 
+  bool get isPeriodOver {
+    if (endDate == null) return false;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final budgetEnd = DateTime(endDate!.year, endDate!.month, endDate!.day);
+    return today.isAfter(budgetEnd);
+  }
+
   // ─── SQLite serialization ─────────────────────────────────────────────────
 
   Map<String, dynamic> toMap() {
@@ -151,6 +163,8 @@ class Budget {
       'repeat': repeat ? 1 : 0,
       'isActive': isActive ? 1 : 0,
       'alertThreshold': alertThreshold,
+      'createdAt': createdAt != null ? DbUtils.dateToMs(createdAt!) : null,
+      'updatedAt': updatedAt != null ? DbUtils.dateToMs(updatedAt!) : null,
     };
   }
 
@@ -180,6 +194,8 @@ class Budget {
       repeat: map['repeat'] == 1 || map['repeat'] == true,
       isActive: map['isActive'] == 1 || map['isActive'] == true,
       alertThreshold: (map['alertThreshold'] as num?)?.toDouble() ?? 0.7,
+      createdAt: DbUtils.msToDateNullable(map['createdAt'] as int?),
+      updatedAt: DbUtils.msToDateNullable(map['updatedAt'] as int?),
     );
   }
 
@@ -199,6 +215,8 @@ class Budget {
     bool? repeat,
     bool? isActive,
     double? alertThreshold,
+    DateTime? createdAt,
+    DateTime? updatedAt,
   }) {
     return Budget(
       id: id ?? this.id,
@@ -214,6 +232,8 @@ class Budget {
       repeat: repeat ?? this.repeat,
       isActive: isActive ?? this.isActive,
       alertThreshold: alertThreshold ?? this.alertThreshold,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 }

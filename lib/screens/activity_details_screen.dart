@@ -12,7 +12,10 @@ import '../controllers/activity_details_controller.dart';
 import '../widgets/app_provider.dart';
 import '../services/activity_service.dart';
 import '../services/service_locator.dart';
-import '../widgets/activity_graph.dart';
+import '../widgets/activity_streak_card.dart';
+import '../widgets/expandable_description.dart';
+import '../widgets/restart_activity_sheet.dart';
+import 'activity_streak_history_screen.dart';
 import 'add_activity_screen.dart';
 
 class ActivityDetailsScreen extends StatefulWidget {
@@ -70,8 +73,6 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
     switch (trackingType) {
       case 'multiple':
         return 'Multiple Tasks';
-      case 'milestone':
-        return 'Milestone Progress';
       case 'single':
       default:
         return 'Single Habit';
@@ -82,8 +83,6 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
     switch (trackingType) {
       case 'multiple':
         return Icons.repeat_rounded;
-      case 'milestone':
-        return Icons.flag_rounded;
       case 'single':
       default:
         return Icons.bolt_rounded;
@@ -94,8 +93,6 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
     switch (trackingType) {
       case 'multiple':
         return AppTheme.secondaryColor;
-      case 'milestone':
-        return AppTheme.warningColor;
       case 'single':
       default:
         return AppTheme.primaryColor;
@@ -164,7 +161,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
       isScrollable: true,
       title: 'Activity Details',
       showBackButton: true,
-      actions: widget.showEditIcon
+      actions: (widget.showEditIcon && activity.isActive)
           ? [
               AppTextActionButton(
                 label: 'Edit',
@@ -172,129 +169,146 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
               ),
             ]
           : null,
-
       children: [
-        // 1. Header Card (Name, Category, Description)
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(12), // Compact: reduced padding
-          decoration: BoxDecoration(
-            color: AppTheme.surface(context).withValues(alpha: 0.2),
-            borderRadius: BorderRadius.circular(16), // Compact: matched standard border radius
-            border: Border.all(
-              color: AppTheme.borderColor(context),
-              width: 1,
+        // 1. Clean Header (Emoji/Icon + Title + Badges)
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: typeColor.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: typeColor.withValues(alpha: 0.25)),
+              ),
+              child: activity.symbolValue != null && activity.symbolValue!.isNotEmpty
+                  ? Text(activity.symbolValue!, style: const TextStyle(fontSize: 26))
+                  : Icon(typeIcon, color: typeColor, size: 24),
             ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+            const HGapMd(),
+            Expanded(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Icon
-                  Container(
-                    width: 44, // Compact: reduced icon container size
-                    height: 44,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [typeColor, typeColor.withValues(alpha: 0.6)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: typeColor.withValues(alpha: 0.3),
-                          blurRadius: 8, // Compact: reduced shadow blur
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                    child: Icon(typeIcon, color: Colors.white, size: 20), // Compact: reduced icon size
+                  Text(
+                    activity.name,
+                    style: AppTheme.headingMedium.copyWith(fontSize: 22),
                   ),
-                  const HGapMd(),
-                  // Name and Type
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          activity.name,
-                          style: AppTheme.headingSmall.copyWith(fontSize: 18), // Compact: stepped down typography
+                  const VGapXs(),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: typeColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
                         ),
-                        const VGapXs(),
+                        child: Text(
+                          _getTrackingTypeLabel(activity.trackingType).toUpperCase(),
+                          style: TextStyle(
+                            color: typeColor,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '⭐ +${activity.points}',
+                          style: const TextStyle(
+                            color: Color(0xFFB45309),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      if (!activity.isActive)
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), // Compact: tighter tag padding
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
-                            color: typeColor.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(6), // Compact: matched tag border radius
-                            border: Border.all(
-                              color: typeColor.withValues(alpha: 0.3),
-                              width: 1,
-                            ),
+                            color: AppTheme.textSecondaryColor(context).withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
-                            _getTrackingTypeLabel(activity.trackingType).toUpperCase(),
+                            'INACTIVE',
                             style: TextStyle(
-                              color: typeColor,
-                              fontSize: 9, // Compact: micro text size
+                              color: AppTheme.textSecondaryColor(context),
+                              fontSize: 10,
                               fontWeight: FontWeight.bold,
-                              letterSpacing: 0.5,
                             ),
                           ),
                         ),
-                      ],
-                    ),
+                    ],
                   ),
                 ],
               ),
-              if (activity.description != null && activity.description!.isNotEmpty) ...[
-                const VGapSm(), // Compact: reduced spacer
-                Divider(color: AppTheme.borderColor(context), height: 1),
-                const VGapSm(), // Compact: reduced spacer
-                Text(
-                  'Description',
-                  style: AppTheme.bodySmall.copyWith(
-                    color: AppTheme.textSecondaryColor(context),
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const VGapXs(),
-                Text(
-                  activity.description!,
-                  style: AppTheme.bodyMedium.copyWith(
-                    color: AppTheme.textSecondaryColor(context),
-                    fontSize: 13, // Compact: slightly smaller body font size
-                  ),
-                ),
-              ],
-            ],
-          ),
+            ),
+          ],
         ),
-        const VGapSm(), // Compact: reduced space between cards
 
-        // 2. Schedule Card Details
-        _buildScheduleDetailsCard(activity),
-        const VGapSm(), // Compact: reduced space between cards
+        if (activity.description != null && activity.description!.isNotEmpty) ...[
+          const VGapMd(),
+          ExpandableDescription(
+            text: activity.description!,
+            style: AppTheme.bodyMedium.copyWith(
+              color: AppTheme.textSecondaryColor(context),
+              fontSize: 13.5,
+            ),
+          ),
+        ],
+
+        const VGapLg(),
+
+        // 2. Streak & Progress (Active vs Inactive)
+        if (activity.isActive)
+          RepaintBoundary(
+            child: ActivityStreakCard(
+              activity: activity,
+              checkIns: checkIns,
+              tasks: tasks,
+            ),
+          )
+        else
+          _InactiveMaxStreakCard(
+            activity: activity,
+            checkIns: checkIns,
+            tasks: tasks,
+          ),
+
+        const VGapLg(),
 
         // 3. Tasks Checklist Section
         if (activity.hasSubTasks) ...[
           _buildTaskListSection(activity, tasks),
-          const VGapSm(), // Compact: reduced space between cards
+          const VGapLg(),
         ],
 
-        // 4. Analytics Section
-        ActivityGraphCard(
+        // 4. Schedule & Settings (borderless clean rows)
+        _buildScheduleDetailsCard(activity),
+
+        // 5. Monthly Calendar + View All (+ Start Again when inactive)
+        const VGapLg(),
+        _ActivityMonthCalendarSection(
           activity: activity,
           checkIns: checkIns,
           tasks: tasks,
+          onStartAgain: activity.isActive
+              ? null
+              : () => _startActivityAgain(activity),
         ),
-        const VGapSm(), // Compact: reduced space between cards
 
-        // 4. Timeline Section
-        _buildHistoryTimeline(activity, checkIns, tasks),
-        const VGapLg(), // Compact: reduced bottom safe area gap
+        const VGapXxl(),
       ],
     );
   }
@@ -305,10 +319,124 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(12), // Compact: reduced padding
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppTheme.surface(context).withValues(alpha: 0.25),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: AppTheme.borderColor(context).withValues(alpha: 0.7),
+        ),
+      ),
+      child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(
+              Icons.settings_rounded,
+              color: AppTheme.primaryAccentColor(context),
+              size: 16,
+            ),
+            const HGapSm(),
+            Text(
+              'SCHEDULE & SETTINGS'.toUpperCase(),
+              style: AppTheme.bodySmall.copyWith(
+                color: AppTheme.primaryAccentColor(context),
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ],
+        ),
+        const VGapSm(),
+        const VGapXs(),
+        _buildDetailRow(
+          icon: Icons.calendar_today_rounded,
+          label: 'Repeat Days',
+          value: _getRepeatDaysLabel(activity.repeatDays),
+        ),
+        if (activity.scheduledTime != null) ...[
+          Divider(color: AppTheme.borderColor(context).withValues(alpha: 0.5), height: 14),
+          _buildDetailRow(
+            icon: Icons.access_time_rounded,
+            label: 'Reminder Time',
+            value: _formatScheduledTime(activity.scheduledTime!),
+          ),
+        ],
+        if (start != null || end != null) ...[
+          Divider(color: AppTheme.borderColor(context).withValues(alpha: 0.5), height: 14),
+          _buildDetailRow(
+            icon: Icons.date_range_rounded,
+            label: 'Start Date',
+            value: start != null ? DateFormat('MMM d, yyyy').format(start) : 'Not set',
+          ),
+          Divider(color: AppTheme.borderColor(context).withValues(alpha: 0.5), height: 14),
+          _buildDetailRow(
+            icon: Icons.event_rounded,
+            label: 'End Date',
+            value: end != null ? DateFormat('MMM d, yyyy').format(end) : 'Ongoing',
+          ),
+        ],
+        Divider(color: AppTheme.borderColor(context).withValues(alpha: 0.5), height: 14),
+        _buildDetailRow(
+          icon: Icons.notifications_active_rounded,
+          label: 'Reminder Enabled',
+          value: activity.reminderEnabled ? 'Yes' : 'No',
+        ),
+        Divider(color: AppTheme.borderColor(context).withValues(alpha: 0.5), height: 14),
+        _buildDetailRow(
+          icon: Icons.double_arrow_rounded,
+          label: 'Skippable',
+          value: activity.skippable ? 'Yes' : 'No',
+        ),
+        Divider(color: AppTheme.borderColor(context).withValues(alpha: 0.5), height: 14),
+        _buildDetailRow(
+          icon: Icons.stars_rounded,
+          label: 'Base Reward',
+          value: '+${activity.points} XP',
+        ),
+        if (activity.isPomodoroFocusEnabled) ...[
+          Divider(color: AppTheme.borderColor(context).withValues(alpha: 0.5), height: 14),
+          _buildDetailRow(
+            icon: Icons.timer_rounded,
+            label: 'Focus Duration',
+            value: '${activity.focusDuration} min',
+          ),
+        ],
+      ],
+    ),
+    );
+  }
+
+  Widget _buildDateRangeProgressCard(Activity activity) {
+    final start = activity.startDate;
+    final end = activity.endDate;
+    if (start == null || end == null) return const SizedBox.shrink();
+
+    final today = DateTime.now();
+    final startMidnight = DateTime(start.year, start.month, start.day);
+    final endMidnight = DateTime(end.year, end.month, end.day);
+    final todayMidnight = DateTime(today.year, today.month, today.day);
+
+    final totalDays = endMidnight.difference(startMidnight).inDays + 1;
+    if (totalDays <= 0) return const SizedBox.shrink();
+
+    int elapsedDays = todayMidnight.difference(startMidnight).inDays + 1;
+    if (todayMidnight.isBefore(startMidnight)) {
+      elapsedDays = 0;
+    } else if (todayMidnight.isAfter(endMidnight)) {
+      elapsedDays = totalDays;
+    }
+
+    final progressPercent = (elapsedDays / totalDays).clamp(0.0, 1.0);
+    final percent = (progressPercent * 100).toInt();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppTheme.surface(context).withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(16), // Compact: matched standard border radius
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: AppTheme.borderColor(context),
           width: 1,
@@ -317,51 +445,64 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Schedule & Settings'.toUpperCase(),
-            style: AppTheme.bodySmall.copyWith(
-              color: AppTheme.textSecondary,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 0.5,
+          Row(
+            children: [
+              Icon(
+                Icons.date_range_rounded,
+                color: AppTheme.primaryAccentColor(context),
+                size: 16,
+              ),
+              const HGapSm(),
+              Text(
+                'DATE RANGE PROGRESS'.toUpperCase(),
+                style: AppTheme.bodySmall.copyWith(
+                  color: AppTheme.primaryAccentColor(context),
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ],
+          ),
+          const VGapSm(),
+          Container(
+            height: 6,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: AppTheme.borderColor(context),
+              borderRadius: BorderRadius.circular(3),
+            ),
+            child: FractionallySizedBox(
+              alignment: Alignment.centerLeft,
+              widthFactor: progressPercent,
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [AppTheme.primaryColor, AppTheme.primaryLight],
+                  ),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
             ),
           ),
-          const VGapSm(), // Compact: reduced gap
-          _buildDetailRow(
-            icon: Icons.calendar_today_rounded,
-            label: 'Repeat Days',
-            value: _getRepeatDaysLabel(activity.repeatDays),
-          ),
-          if (activity.scheduledTime != null) ...[
-            const VGapXs(), // Compact: reduced gap
-            _buildDetailRow(
-              icon: Icons.access_time_rounded,
-              label: 'Reminder Time',
-              value: _formatScheduledTime(activity.scheduledTime!),
-            ),
-          ],
-          if (start != null || end != null) ...[
-            const VGapXs(), // Compact: reduced gap
-            _buildDetailRow(
-              icon: Icons.date_range_rounded,
-              label: 'Tracking Period',
-              value: '${start != null ? DateFormat('MMM d, yyyy').format(start) : 'Start'} to ${end != null ? DateFormat('MMM d, yyyy').format(end) : 'Ongoing'}',
-            ),
-          ],
-          const VGapXs(), // Compact: reduced gap
-          _buildDetailRow(
-            icon: Icons.settings_rounded,
-            label: 'Type',
-            value: activity.trackingType == 'multiple'
-                ? 'Multiple'
-                : (activity.trackingType == 'milestone'
-                    ? 'Milestone'
-                    : 'Single'),
-          ),
-          const VGapXs(), // Compact: reduced gap
-          _buildDetailRow(
-            icon: Icons.double_arrow_rounded,
-            label: 'Skippable',
-            value: activity.skippable ? 'Yes' : 'No',
+          const VGapSm(),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Day $elapsedDays of $totalDays elapsed',
+                style: AppTheme.bodySmall.copyWith(
+                  color: AppTheme.textSecondaryColor(context),
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              Text(
+                '$percent%',
+                style: AppTheme.bodySmall.copyWith(
+                  color: AppTheme.primaryAccentColor(context),
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -433,113 +574,43 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
           ),
         );
       }
-    } else if (activity.trackingType == 'milestone') {
-      final activeTasks = tasks.where((t) => !t.checked).toList();
-      for (var t in activeTasks) {
-        final totalCount = t.subTasks.length;
-        final completedCount = t.subTasks.where((st) => st.checked).length;
-
-        taskWidgets.add(
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4), // Compact: reduced vertical padding
-            child: Row(
-              children: [
-                Icon(
-                  Icons.circle,
-                  size: 6, // Compact: reduced icon dot size
-                  color: AppTheme.warningColor.withValues(alpha: 0.6),
-                ),
-                const HGapSm(), // Compact: reduced horizontal gap
-                Expanded(
-                  child: Text(
-                    t.taskName,
-                    style: TextStyle(
-                      color: AppTheme.textPrimaryColor(context),
-                      fontSize: 13, // Compact: stepped down size
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-                if (totalCount > 0) ...[
-                  const HGapSm(),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                    decoration: BoxDecoration(
-                      color: AppTheme.secondaryColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color: AppTheme.secondaryColor.withValues(alpha: 0.25),
-                        width: 0.5,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.account_tree_outlined,
-                          size: 9,
-                          color: AppTheme.secondaryColor.withValues(alpha: 0.8),
-                        ),
-                        const SizedBox(width: 3),
-                        Text(
-                          '$completedCount/$totalCount',
-                          style: TextStyle(
-                            fontSize: 9,
-                            color: AppTheme.secondaryColor.withValues(alpha: 0.9),
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      }
     }
 
     if (taskWidgets.isEmpty) {
       return const SizedBox.shrink();
     }
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12), // Compact: reduced padding
-      decoration: BoxDecoration(
-        color: AppTheme.surface(context).withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(16), // Compact: matched standard border radius
-        border: Border.all(
-          color: AppTheme.borderColor(context),
-          width: 1,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(
+              Icons.playlist_add_check_rounded,
+              color: AppTheme.primaryAccentColor(context),
+              size: 16,
+            ),
+            const HGapSm(),
+            Text(
+              'Tasks List'.toUpperCase(),
+              style: AppTheme.bodySmall.copyWith(
+                color: AppTheme.primaryAccentColor(context),
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ],
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.playlist_add_check_rounded,
-                color: AppTheme.primaryAccentColor(context), // Contrast: primaryAccentColor instead of primaryLight
-                size: 16,
-              ),
-              const HGapSm(),
-              Text(
-                'Tasks List'.toUpperCase(),
-                style: AppTheme.bodySmall.copyWith(
-                  color: AppTheme.primaryAccentColor(context), // Contrast: primaryAccentColor instead of primaryLight
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 0.5,
-                ),
-              ),
-            ],
-          ),
-          const VGapSm(), // Compact: reduced gap
-          ...taskWidgets,
+        const VGapSm(),
+        for (var i = 0; i < taskWidgets.length; i++) ...[
+          taskWidgets[i],
+          if (i != taskWidgets.length - 1)
+            Divider(
+              color: AppTheme.borderColor(context).withValues(alpha: 0.5),
+              height: 14,
+            ),
         ],
-      ),
+      ],
     );
   }
 
@@ -711,7 +782,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
                                 ),
                                 if (hasActivity)
                                   Text(
-                                    activity.trackingType == 'multiple' || activity.trackingType == 'milestone'
+                                    activity.trackingType == 'multiple'
                                         ? '${dayCheckIns.length} task(s) logged'
                                         : 'Completed',
                                     style: TextStyle(
@@ -722,7 +793,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
                                   ),
                               ],
                             ),
-                            if (hasActivity && (activity.trackingType == 'multiple' || activity.trackingType == 'milestone')) ...[
+                            if (hasActivity && activity.trackingType == 'multiple') ...[
                               const VGapSm(),
                               Wrap(
                                 spacing: 4, // Compact: reduced spacing
@@ -808,6 +879,38 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
 
 
 
+  Future<bool> _restartActivityWithSheet(Activity activity) async {
+    final selection = await RestartActivitySheet.show(context);
+    if (selection == null) return false;
+    await _activityService.restartActivity(
+      activity.id,
+      startDate: selection.startDate,
+      endDate: selection.endDate,
+    );
+    return true;
+  }
+
+  Future<void> _startActivityAgain(Activity activity) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final restarted = await _restartActivityWithSheet(activity);
+      if (restarted && mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('"${activity.name}" is active again.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('Failed to start activity: $e'),
+            backgroundColor: AppTheme.errorColor,
+          ),
+        );
+      }
+    }
+  }
+
   void _navigateToEditActivity(Activity activity) {
     Navigator.push(
       context,
@@ -822,10 +925,12 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
             String? description,
             bool skippable = false,
             bool reminderEnabled = true,
-            int points = 10,
             double weight = 1.0,
+            int points = 10,
             int focusDuration = 25,
             bool isPomodoroFocusEnabled = false,
+            String? symbolType,
+            String? symbolValue,
           }) {},
           initialActivity: activity,
           onEdit: (name, trackingType, targetCount, {
@@ -837,10 +942,12 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
             String? description,
             bool skippable = false,
             bool reminderEnabled = true,
-            int points = 10,
             double weight = 1.0,
+            int points = 10,
             int focusDuration = 25,
             bool isPomodoroFocusEnabled = false,
+            String? symbolType,
+            String? symbolValue,
           }) async {
             final messenger = ScaffoldMessenger.of(context);
             try {
@@ -854,13 +961,15 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
                 description: description,
                 skippable: skippable,
                 reminderEnabled: reminderEnabled,
-                points: points,
                 weight: weight,
+                points: points,
                 focusDuration: focusDuration,
                 isPomodoroFocusEnabled: isPomodoroFocusEnabled,
+                symbolType: symbolType,
+                symbolValue: symbolValue,
               );
               messenger.showSnackBar(
-                const SnackBar(content: Text('Activity updated.')),
+                const SnackBar(content: Text('Activity updated in Firestore.')),
               );
             } catch (e) {
               messenger.showSnackBar(
@@ -882,11 +991,32 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
             final navigator = Navigator.of(context);
             final messenger = ScaffoldMessenger.of(context);
             try {
-              await _activityService.toggleActivity(activity.id, !activity.isActive);
+              if (activity.isActive) {
+                await _activityService.toggleActivity(activity.id, false);
+              } else {
+                final restarted = await _restartActivityWithSheet(activity);
+                if (!restarted) return;
+              }
               navigator.pop(); // close AddActivityScreen
             } catch (e) {
               messenger.showSnackBar(
                 SnackBar(content: Text('Failed to update activity: $e'), backgroundColor: AppTheme.errorColor),
+              );
+            }
+          },
+          onPause: (resumeAt) async {
+            final navigator = Navigator.of(context);
+            final messenger = ScaffoldMessenger.of(context);
+            try {
+              await _activityService.toggleActivity(
+                activity.id,
+                false,
+                resumeAt: resumeAt,
+              );
+              navigator.pop(); // close AddActivityScreen
+            } catch (e) {
+              messenger.showSnackBar(
+                SnackBar(content: Text('Failed to pause activity: $e'), backgroundColor: AppTheme.errorColor),
               );
             }
           },
@@ -931,6 +1061,207 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
       }
     }
     return false;
+  }
+}
+
+class _InactiveMaxStreakCard extends StatelessWidget {
+  final Activity activity;
+  final List<CheckIn> checkIns;
+  final List<Task> tasks;
+
+  const _InactiveMaxStreakCard({
+    required this.activity,
+    required this.checkIns,
+    required this.tasks,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final dailyProgress =
+        ActivityStreakCard.buildDailyProgressMap(activity, checkIns, tasks);
+    final (_, maxStreak) = ActivityStreakCard.computeStreaks(
+      activity,
+      checkIns,
+      tasks,
+      dailyProgress,
+      today,
+    );
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: AppTheme.surface(context).withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppTheme.borderColor(context)),
+      ),
+      child: Row(
+        children: [
+          StreakFlameBadge(days: maxStreak),
+          const HGapMd(),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'MAX STREAK',
+                  style: AppTheme.bodySmall.copyWith(
+                    color: AppTheme.textSecondaryColor(context),
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.0,
+                    fontSize: 10.5,
+                  ),
+                ),
+                const VGapXs(),
+                Text(
+                  '$maxStreak ${maxStreak == 1 ? 'day' : 'days'}',
+                  style: TextStyle(
+                    color: AppTheme.primaryAccentColor(context),
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                if (activity.pausedAt != null) ...[
+                  const VGapXs(),
+                  Text(
+                    'Paused on ${DateFormat('MMM d, yyyy').format(activity.pausedAt!)}',
+                    style: AppTheme.bodySmall.copyWith(
+                      color: AppTheme.textSecondaryColor(context),
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ],
+                if (activity.resumeAt != null) ...[
+                  const VGapXs(),
+                  Text(
+                    'Auto-resumes on ${DateFormat('MMM d, yyyy').format(activity.resumeAt!)}',
+                    style: AppTheme.bodySmall.copyWith(
+                      color: AppTheme.primaryAccentColor(context),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActivityMonthCalendarSection extends StatelessWidget {
+  final Activity activity;
+  final List<CheckIn> checkIns;
+  final List<Task> tasks;
+  final VoidCallback? onStartAgain;
+
+  const _ActivityMonthCalendarSection({
+    required this.activity,
+    required this.checkIns,
+    required this.tasks,
+    this.onStartAgain,
+  });
+
+  static final DateFormat _monthLabelFormat = DateFormat('MMMM yyyy');
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final refDate = (!activity.isActive && activity.pausedAt != null)
+        ? activity.pausedAt!
+        : today;
+    final targetMonth = DateTime(refDate.year, refDate.month, 1);
+    final dailyProgress =
+        ActivityStreakCard.buildDailyProgressMap(activity, checkIns, tasks);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(
+              activity.isActive
+                  ? Icons.calendar_month_rounded
+                  : Icons.pause_circle_rounded,
+              color: AppTheme.primaryAccentColor(context),
+              size: 16,
+            ),
+            const HGapSm(),
+            Text(
+              activity.isActive ? 'THIS MONTH' : 'PAUSED MONTH',
+              style: AppTheme.bodySmall.copyWith(
+                color: AppTheme.primaryAccentColor(context),
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ],
+        ),
+        const VGapSm(),
+        RepaintBoundary(
+          child: ActivityMonthCalendarCard(
+            monthDate: targetMonth,
+            monthLabel: _monthLabelFormat.format(targetMonth),
+            today: today,
+            dailyProgress: dailyProgress,
+          ),
+        ),
+        const VGapXs(),
+        SizedBox(
+          width: double.infinity,
+          child: TextButton.icon(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ActivityStreakHistoryScreen(
+                    activity: activity,
+                    checkIns: checkIns,
+                    tasks: tasks,
+                  ),
+                ),
+              );
+            },
+            icon: Text(
+              'View All Months',
+              style: TextStyle(
+                color: AppTheme.primaryAccentColor(context),
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            label: Icon(
+              Icons.arrow_forward_rounded,
+              size: 16,
+              color: AppTheme.primaryAccentColor(context),
+            ),
+          ),
+        ),
+        if (onStartAgain != null) ...[
+          const VGapSm(),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: onStartAgain,
+              icon: const Icon(Icons.play_arrow_rounded, size: 20),
+              label: const Text('Start Again'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryColor,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
   }
 }
 

@@ -31,7 +31,6 @@ class AppTitleInput extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Theme.of(context);
     final trailingWidget = trailing;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

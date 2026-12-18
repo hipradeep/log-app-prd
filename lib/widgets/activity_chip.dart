@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/activity.dart';
+import '../models/day_plan_item.dart';
 import '../theme/app_theme.dart';
 
 class ActivityChip extends StatefulWidget {
@@ -11,6 +12,7 @@ class ActivityChip extends StatefulWidget {
   final bool isSelected;
   final int? targetCountOverride;
   final bool? isCompletedOverride;
+  final DayPlanPriority? priority;
 
   const ActivityChip({
     super.key,
@@ -22,6 +24,7 @@ class ActivityChip extends StatefulWidget {
     this.isSelected = false,
     this.targetCountOverride,
     this.isCompletedOverride,
+    this.priority,
   });
 
   @override
@@ -88,9 +91,6 @@ class _ActivityChipState extends State<ActivityChip>
         case 'multiple':
           typeColor = AppTheme.secondaryColor;
           break;
-        case 'milestone':
-          typeColor = AppTheme.warningColor;
-          break;
         case 'single':
         default:
           typeColor = AppTheme.primaryColor;
@@ -120,6 +120,20 @@ class _ActivityChipState extends State<ActivityChip>
         ),
       );
     } else {
+      final Color? priorityColor = widget.priority == null
+          ? null
+          : switch (widget.priority!) {
+              DayPlanPriority.high => AppTheme.errorColor,
+              DayPlanPriority.medium => AppTheme.warningColor,
+              DayPlanPriority.low => AppTheme.primaryColor,
+            };
+      final Color dotColor = (!isCompleted && !isSkipped && priorityColor != null)
+          ? priorityColor
+          : accentColor.withValues(alpha: 0.7);
+      final double dotSize = (!isCompleted && !isSkipped && priorityColor != null)
+          ? 7.0
+          : 5.0;
+
       leadingIcon = SizedBox(
         width: 22,
         height: 22,
@@ -146,10 +160,10 @@ class _ActivityChipState extends State<ActivityChip>
               )
             else
               Container(
-                width: 5,
-                height: 5,
+                width: dotSize,
+                height: dotSize,
                 decoration: BoxDecoration(
-                  color: accentColor.withValues(alpha: 0.7),
+                  color: dotColor,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -191,6 +205,13 @@ class _ActivityChipState extends State<ActivityChip>
           children: [
             leadingIcon,
             const SizedBox(width: 8),
+            if (activity.symbolValue != null && activity.symbolValue!.isNotEmpty) ...[
+              Text(
+                activity.symbolValue!,
+                style: const TextStyle(fontSize: 13),
+              ),
+              const SizedBox(width: 4),
+            ],
             Text(
               activity.name,
               style: AppTheme.bodySmall.copyWith(

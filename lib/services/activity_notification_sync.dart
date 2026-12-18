@@ -1,8 +1,6 @@
 import 'dart:async';
 import '../models/activity.dart';
 import '../models/check_in.dart';
-import '../models/task.dart';
-import '../utils/date_utils.dart';
 import 'activity_service.dart';
 import 'check_in_service.dart';
 import 'cache_service.dart';
@@ -10,11 +8,9 @@ import 'notification_service.dart';
 
 class ActivityNotificationSync {
   static StreamSubscription<List<Activity>>? _activitiesSub;
-  static StreamSubscription<List<Task>>? _tasksSub;
   static StreamSubscription<List<CheckIn>>? _checkInsSub;
 
   static List<Activity> _latestActivities = [];
-  static List<Task> _latestTasks = [];
   static List<CheckIn> _latestCheckIns = [];
 
   static Timer? _debounceTimer;
@@ -27,16 +23,10 @@ class ActivityNotificationSync {
 
   static void init() {
     _activitiesSub?.cancel();
-    _tasksSub?.cancel();
     _checkInsSub?.cancel();
 
     _activitiesSub = _activityService.getActivitiesStream().listen((activities) {
       _latestActivities = activities;
-      _sync();
-    });
-
-    _tasksSub = _activityService.getTasksStream().listen((tasks) {
-      _latestTasks = tasks;
       _sync();
     });
 
@@ -49,10 +39,8 @@ class ActivityNotificationSync {
   /// Cancel all subscriptions
   static void dispose() {
     _activitiesSub?.cancel();
-    _tasksSub?.cancel();
     _checkInsSub?.cancel();
     _activitiesSub = null;
-    _tasksSub = null;
     _checkInsSub = null;
     _debounceTimer?.cancel();
     _debounceTimer = null;
@@ -206,31 +194,6 @@ class ActivityNotificationSync {
           }
         }
       }
-
-      // --- Milestone Tasks One-Shot Reminders ---
-      if (activity.trackingType == 'milestone') {
-        final milestoneTasks = _latestTasks.where((t) => t.activityId == activity.id);
-        for (final task in milestoneTasks) {
-          if (task.scheduledTime != null && task.scheduledTime!.isNotEmpty) {
-            var scheduledDateTime = _getTaskScheduledDateTime(task);
-            final uniqueId = 'milestone_${task.id}';
-
-            if (cleanSnoozes.containsKey(uniqueId)) {
-              scheduledDateTime = DateTime.parse(cleanSnoozes[uniqueId]!);
-            }
-
-            if (scheduledDateTime.isAfter(now)) {
-              targetNotifications[uniqueId] = _TargetNotification(
-                uniqueId: uniqueId,
-                title: activity.name,
-                body: task.taskName,
-                dateTime: scheduledDateTime,
-                forceTomorrow: false,
-              );
-            }
-          }
-        }
-      }
     }
 
     // 3. Load previously scheduled IDs from cache
@@ -274,10 +237,14 @@ class ActivityNotificationSync {
 
   // ==================== HELPERS ====================
 
+  static bool _isToday(DateTime date, DateTime today) {
+    return date.year == today.year && date.month == today.month && date.day == today.day;
+  }
+
   static bool _isActivityCompletedToday(Activity activity, DateTime today) {
     // Check-in skip status
     final bool isSkipped = _latestCheckIns.any((c) =>
-        AppDateUtils.isSameDay(c.timestamp, today) &&
+        _isToday(c.timestamp, today) &&
         c.activityId == activity.id &&
         c.skipped == true);
     if (isSkipped) return true;
@@ -288,7 +255,7 @@ class ActivityNotificationSync {
 
   static bool _isSubTaskCompletedToday(Activity activity, String subTaskTitle, DateTime today) {
     final isSkipped = _latestCheckIns.any((c) =>
-        AppDateUtils.isSameDay(c.timestamp, today) &&
+        _isToday(c.timestamp, today) &&
         c.activityId == activity.id &&
         c.subTaskName == subTaskTitle &&
         c.skipped == true);
@@ -296,17 +263,6 @@ class ActivityNotificationSync {
 
     // We no longer care if the subtask is checked for alarm scheduling.
     return false;
-  }
-
-  static DateTime _getTaskScheduledDateTime(Task task) {
-    final parsedTime = NotificationService.parseTimeString(task.scheduledTime!);
-    return DateTime(
-      task.timestamp.year,
-      task.timestamp.month,
-      task.timestamp.day,
-      parsedTime.hour,
-      parsedTime.minute,
-    );
   }
 }
 

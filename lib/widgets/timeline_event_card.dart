@@ -109,7 +109,7 @@ class TimelineEventCard extends StatelessWidget {
           stripe: Colors.transparent,
         );
       }
-    } else if (category.contains('goal') || category.contains('milestone') || event.trackingType == 'milestone') {
+    } else if (category.contains('goal')) {
       // Gold/Amber Theme
       if (isDark) {
         return (
@@ -170,7 +170,7 @@ class TimelineEventCard extends StatelessWidget {
         final String headingText;
         final String? subHeadingText;
 
-        if (event.trackingType == 'multiple' || event.trackingType == 'milestone') {
+        if (event.trackingType == 'multiple') {
           if (maxHeight >= 36.0) {
             headingText = event.description; // Activity name
             subHeadingText = event.title;     // Task name

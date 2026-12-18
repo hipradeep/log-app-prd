@@ -134,6 +134,8 @@ class TrackActivitiesController extends ChangeNotifier {
     double weight = 1.0,
     int focusDuration = 25,
     bool isPomodoroFocusEnabled = false,
+    String? symbolType,
+    String? symbolValue,
   }) async {
     try {
       await _activityService.createActivity(
@@ -152,6 +154,8 @@ class TrackActivitiesController extends ChangeNotifier {
         weight: weight,
         focusDuration: focusDuration,
         isPomodoroFocusEnabled: isPomodoroFocusEnabled,
+        symbolType: symbolType,
+        symbolValue: symbolValue,
       );
     } catch (e) {
       _errorMessage = e.toString();

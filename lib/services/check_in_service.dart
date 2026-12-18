@@ -77,6 +77,25 @@ class CheckInService {
     });
   }
 
+  Future<List<CheckIn>> getCheckInsForMonth(int year, int month) async {
+    final firstDay = DateTime(year, month, 1);
+    final nextMonthFirstDay = DateTime(year, month + 1, 1);
+    final db = await (await _db).database;
+    final rows = await db.query(
+      'check_ins',
+      where: 'timestamp >= ? AND timestamp < ?',
+      whereArgs: [
+        firstDay.millisecondsSinceEpoch,
+        nextMonthFirstDay.millisecondsSinceEpoch,
+      ],
+      orderBy: 'timestamp ASC',
+    );
+    return rows.map((r) => CheckIn.fromMap(r['id'] as String, r)).toList();
+  }
+
+  Stream<List<CheckIn>> getCheckInsStreamForMonth(int year, int month) =>
+      _queryStream(() => getCheckInsForMonth(year, month));
+
   // ─── Queries ──────────────────────────────────────────────────────────────
 
   Future<List<CheckIn>> getCheckInsForActivity(String activityId) async {
@@ -139,6 +158,7 @@ class CheckInService {
       subTaskName: subTaskName,
     );
     await db.insert('check_ins', checkIn.toMap());
+    DatabaseService.instance.notifyDataChanged('check_ins');
   }
 
   Future<void> toggleCheckIn(String id, bool checked) async {
@@ -149,11 +169,13 @@ class CheckInService {
       where: 'id = ?',
       whereArgs: [id],
     );
+    DatabaseService.instance.notifyDataChanged('check_ins');
   }
 
   Future<void> deleteCheckIn(String id) async {
     final db = await (await _db).database;
     await db.delete('check_ins', where: 'id = ?', whereArgs: [id]);
+    DatabaseService.instance.notifyDataChanged('check_ins');
   }
 
   Future<void> deleteSkippedCheckInForToday(String activityId) async {
@@ -166,6 +188,7 @@ class CheckInService {
         where: 'activityId = ? AND skipped = 1 AND timestamp >= ? AND timestamp < ?',
         whereArgs: [activityId, today.millisecondsSinceEpoch, tomorrow.millisecondsSinceEpoch],
       );
+      DatabaseService.instance.notifyDataChanged('check_ins');
     } catch (e) {
       debugPrint("Error deleting skipped check-in for today: $e");
     }

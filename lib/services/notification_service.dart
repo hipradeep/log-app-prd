@@ -1,14 +1,13 @@
 import 'dart:ui';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:intl/intl.dart';
-import 'package:flutter/material.dart' show MaterialPageRoute;
 import 'package:permission_handler/permission_handler.dart';
 import 'cache_service.dart';
-import '../models/activity.dart';
 import '../screens/pomodoro_timer_screen.dart';
+import '../models/activity.dart';
 import 'navigation_service.dart';
 
 @pragma('vm:entry-point')
@@ -124,6 +123,17 @@ class NotificationService {
       return;
     }
 
+    if (actionId == null) {
+      debugPrint('Action aborted: actionId is null.');
+      return;
+    }
+
+    // Check and prevent duplicate action execution within 3 seconds (cross-isolate)
+    if (await CacheService().isDuplicateAction(details.id, actionId)) {
+      debugPrint('Action aborted: duplicate event detected for notification ${details.id} with action $actionId.');
+      return;
+    }
+
     if (actionId == 'pause_pomodoro') {
       await _handlePauseAction();
       return;
@@ -135,14 +145,8 @@ class NotificationService {
       return;
     }
 
-    if (actionId == null || payload == null || payload.isEmpty) {
-      debugPrint('Action aborted: actionId or payload is null/empty.');
-      return;
-    }
-
-    // Check and prevent duplicate action execution within 3 seconds (cross-isolate)
-    if (await CacheService().isDuplicateAction(details.id, actionId)) {
-      debugPrint('Action aborted: duplicate event detected for notification ${details.id} with action $actionId.');
+    if (payload == null || payload.isEmpty) {
+      debugPrint('Action aborted: payload is null/empty.');
       return;
     }
 
@@ -529,7 +533,7 @@ class NotificationService {
     // Reschedule completion alarm
     await scheduleOneShotNotification(
       id: 8889,
-      title: 'Focus Completed! 🎉',
+      title: 'Session Completed! 🎉',
       body: 'Successfully completed focus session on "${(activeSession['activity'] as Map)['name']}".',
       dateTime: DateTime.now().add(Duration(seconds: secondsRemaining)),
       skipPermissionCheck: true,
@@ -644,8 +648,10 @@ class NotificationService {
           ),
         );
       } else {
-        debugPrint('open_pomodoro payload received, but NavigationService navigatorKey has no current state.');
+        debugPrint('open_pomodoro payload received, but NavigationService currentState is null.');
       }
+    } else {
+      debugPrint('open_pomodoro payload received, but session is expired or invalid.');
     }
   }
 }

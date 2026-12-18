@@ -6,9 +6,6 @@ import '../models/check_in.dart';
 import '../models/task.dart';
 import 'activity_heatmap.dart';
 import 'activity_bar_graph.dart';
-import 'activity_burnup_chart.dart';
-import '../services/milestone_service.dart';
-import '../services/service_locator.dart';
 
 
 class ActivityGraphCard extends StatefulWidget {
@@ -16,16 +13,14 @@ class ActivityGraphCard extends StatefulWidget {
   final List<CheckIn> checkIns;
   final List<Task> tasks;
   final int initialTab;
-  final MilestoneService milestoneService;
 
-  ActivityGraphCard({
+  const ActivityGraphCard({
     super.key,
     required this.activity,
     required this.checkIns,
     required this.tasks,
     this.initialTab = 0,
-    MilestoneService? milestoneService,
-  }) : milestoneService = milestoneService ?? getIt<MilestoneService>();
+  });
 
   @override
   State<ActivityGraphCard> createState() => _ActivityGraphCardState();
@@ -83,24 +78,6 @@ class _ActivityGraphCardState extends State<ActivityGraphCard> {
       }
       final checkedCount = task.subTasks.where((st) => st.checked).length;
       return (checkedCount / task.subTasks.length).clamp(0.0, 1.0);
-    } else if (widget.activity.trackingType == 'milestone') {
-      final milestoneTasks = widget.tasks.where((t) {
-        final taskDay = DateTime(t.timestamp.year, t.timestamp.month, t.timestamp.day);
-        return !taskDay.isAfter(day);
-      }).toList();
-
-      if (milestoneTasks.isEmpty) return 0.0;
-
-      double totalProgress = 0.0;
-      for (var t in milestoneTasks) {
-        if (t.subTasks.isEmpty) {
-          totalProgress += t.checked ? 1.0 : 0.0;
-        } else {
-          final completed = t.subTasks.where((st) => st.checked).length;
-          totalProgress += (completed / t.subTasks.length);
-        }
-      }
-      return (totalProgress / milestoneTasks.length).clamp(0.0, 1.0);
     }
     return 0.0;
   }
@@ -210,7 +187,7 @@ class _ActivityGraphCardState extends State<ActivityGraphCard> {
 
     final typeColor = widget.activity.trackingType == 'multiple'
         ? AppTheme.secondaryColor
-        : (widget.activity.trackingType == 'milestone' ? AppTheme.warningColor : AppTheme.primaryColor);
+        : AppTheme.primaryColor;
 
     // Calculate dynamic stats
     final now = DateTime.now();
@@ -233,13 +210,6 @@ class _ActivityGraphCardState extends State<ActivityGraphCard> {
       }
     }
     final String bestDayLabel = DateFormat('EEEE').format(last7Days[bestDayIndex]);
-
-    // Milestone-specific stats calculations
-    final milestoneStats = widget.milestoneService.calculateMilestoneStats(widget.tasks);
-    final int milestoneTotal = milestoneStats.total;
-    final int milestoneCompleted = milestoneStats.completed;
-    final int milestonePending = milestoneStats.pending;
-    final double milestoneProgress = milestoneStats.progress;
 
     return Container(
       width: double.infinity,
@@ -291,8 +261,8 @@ class _ActivityGraphCardState extends State<ActivityGraphCard> {
                   ),
                 ],
               ),
-              // Window toggles (Visible for multiple and milestone types)
-              if (widget.activity.trackingType == 'multiple' || widget.activity.trackingType == 'milestone')
+              // Window toggles (Visible for multiple type)
+              if (widget.activity.trackingType == 'multiple')
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -314,7 +284,7 @@ class _ActivityGraphCardState extends State<ActivityGraphCard> {
               heatmapWeeks: 12,
               showTitle: false,
             )
-          else if (widget.activity.trackingType == 'multiple')
+          else
             ActivityBarGraph(
               activity: widget.activity,
               checkIns: widget.checkIns,
@@ -322,14 +292,6 @@ class _ActivityGraphCardState extends State<ActivityGraphCard> {
               daysWindow: _daysWindow,
               showTitle: false,
               showWindowButtons: false,
-            )
-          else
-            ActivityBurnupChart(
-              activity: widget.activity,
-              checkIns: widget.checkIns,
-              tasks: widget.tasks,
-              daysWindow: _daysWindow,
-              showTitle: false,
             ),
           
           const SizedBox(height: 24),
@@ -345,53 +307,7 @@ class _ActivityGraphCardState extends State<ActivityGraphCard> {
                 width: 1,
               ),
             ),
-            child: widget.activity.trackingType == 'milestone'
-                ? Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      // Overall Progress
-                      _buildRedesignedStat(
-                        icon: Icons.track_changes_rounded,
-                        iconColor: AppTheme.warningColor,
-                        bgColor: AppTheme.warningColor.withValues(alpha: 0.1),
-                        label: 'Overall Progress',
-                        value: '${(milestoneProgress * 100).toStringAsFixed(0)}%',
-                      ),
-                      
-                      // Divider
-                      Container(
-                        width: 1,
-                        height: 32,
-                        color: AppTheme.borderColor(context),
-                      ),
-                      
-                      // Completed / Total Milestones
-                      _buildRedesignedStat(
-                        icon: Icons.playlist_add_check_rounded,
-                        iconColor: AppTheme.successColor,
-                        bgColor: AppTheme.successColor.withValues(alpha: 0.1),
-                        label: 'Milestones',
-                        value: '$milestoneCompleted/$milestoneTotal',
-                      ),
-                      
-                      // Divider
-                      Container(
-                        width: 1,
-                        height: 32,
-                        color: AppTheme.borderColor(context),
-                      ),
-                      
-                      // Active Tasks pending
-                      _buildRedesignedStat(
-                        icon: Icons.hourglass_empty_rounded,
-                        iconColor: AppTheme.secondaryColor,
-                        bgColor: AppTheme.secondaryColor.withValues(alpha: 0.1),
-                        label: 'Active Tasks',
-                        value: milestonePending == 1 ? '1 Pending' : '$milestonePending Pending',
-                      ),
-                    ],
-                  )
-                : Row(
+            child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceAround,
                     children: [
                       // Streak Stat

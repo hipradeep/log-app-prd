@@ -1,13 +1,16 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:log/core/core_services.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_spacers.dart';
 import '../widgets/app_provider.dart';
 import '../widgets/edit_profile_sheet.dart';
+import '../widgets/cloud_backup_sheet.dart';
 import '../controllers/settings_controller.dart';
 import '../controllers/theme_controller.dart';
 import 'dashboard_screen.dart';
-import 'milestones_screen.dart';
 import 'budget_screen.dart';
 import 'notes_screen.dart';
 import 'manage_notification_screen.dart';
@@ -15,6 +18,7 @@ import 'manage_budget_screen.dart';
 import 'manage_quick_actions_screen.dart';
 import 'track_activities_screen.dart';
 import 'log_screen.dart';
+import 'crash_log_screen.dart';
 import 'water_log_screen.dart';
 import 'theme_selection_screen.dart';
 
@@ -27,11 +31,14 @@ class MainNavigationScreen extends StatefulWidget {
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _currentIndex = 0;
+  final Set<int> _initializedTabs = {0};
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  DateTime? _lastBackPressTime;
   late final SettingsController _settingsController;
+  StreamSubscription<void>? _cacheResetSub;
 
   final List<Widget> _screens = [
     DashboardScreen(),
-    const MilestonesScreen(),
     const BudgetScreen(),
     const NotesScreen(),
   ];
@@ -41,11 +48,6 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       icon: Icons.home_outlined,
       activeIcon: Icons.home_filled,
       label: 'Home',
-    ),
-    _NavItem(
-      icon: Icons.flag_outlined,
-      activeIcon: Icons.flag,
-      label: 'Milestones',
     ),
     _NavItem(
       icon: Icons.account_balance_wallet_outlined,
@@ -63,33 +65,89 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   void initState() {
     super.initState();
     _settingsController = SettingsController();
+    _cacheResetSub = CacheService().onCacheReset.listen((_) {
+      if (mounted && _currentIndex != 0) {
+        setState(() {
+          _currentIndex = 0;
+        });
+      }
+    });
   }
 
   @override
   void dispose() {
+    _cacheResetSub?.cancel();
     _settingsController.dispose();
     super.dispose();
   }
 
+  void _handlePopInvoked(bool didPop, Object? result) {
+    if (didPop) return;
+
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      _scaffoldKey.currentState?.closeDrawer();
+      return;
+    }
+
+    if (_currentIndex != 0) {
+      setState(() {
+        _currentIndex = 0;
+      });
+      return;
+    }
+
+    final now = DateTime.now();
+    if (_lastBackPressTime == null ||
+        now.difference(_lastBackPressTime!) > const Duration(seconds: 2)) {
+      _lastBackPressTime = now;
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: const Text('Press back again to exit'),
+            duration: const Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(
+                AppTheme.defaultBorderRadius,
+              ),
+            ),
+          ),
+        );
+      return;
+    }
+
+    SystemNavigator.pop();
+  }
+
   @override
   Widget build(BuildContext context) {
-    return AppProvider<SettingsController>(
-      notifier: _settingsController,
-      child: AnimatedBuilder(
-        animation: _settingsController,
-        builder: (context, child) {
-          return Scaffold(
-            backgroundColor: Colors.transparent,
-            resizeToAvoidBottomInset: false,
-            extendBody: true,
-            drawer: _buildProfileDrawer(context),
-            body: IndexedStack(
-              index: _currentIndex,
-              children: _screens,
-            ),
-            bottomNavigationBar: _buildBottomNavigationBar(context),
-          );
-        },
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: _handlePopInvoked,
+      child: AppProvider<SettingsController>(
+        notifier: _settingsController,
+        child: Scaffold(
+          key: _scaffoldKey,
+          backgroundColor: Colors.transparent,
+          resizeToAvoidBottomInset: false,
+          extendBody: true,
+          drawer: AnimatedBuilder(
+            animation: _settingsController,
+            builder: (context, _) => _buildProfileDrawer(context),
+          ),
+          body: IndexedStack(
+            index: _currentIndex,
+            children: List.generate(_screens.length, (index) {
+              if (!_initializedTabs.contains(index)) {
+                return const SizedBox.shrink();
+              }
+              return _screens[index];
+            }),
+          ),
+          bottomNavigationBar: _buildBottomNavigationBar(context),
+        ),
       ),
     );
   }
@@ -148,6 +206,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   void _onTabSelected(int index) {
     setState(() {
       _currentIndex = index;
+      _initializedTabs.add(index);
     });
   }
 
@@ -260,7 +319,16 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                               );
                             },
                           ),
-
+                          _buildDrawerDivider(context),
+                          _buildDrawerItem(
+                            context,
+                            icon: Icons.language_rounded,
+                            title: 'Language',
+                            trailingText: 'English',
+                            onTap: () {
+                              _showComingSoonSnackBar(context, 'Language');
+                            },
+                          ),
                         ],
                       ),
                       const VGapMd(),
@@ -367,10 +435,52 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                         children: [
                           _buildDrawerItem(
                             context,
+                            icon: Icons.cloud_sync_outlined,
+                            title: 'Cloud Backup',
+                            onTap: () {
+                              Navigator.pop(context);
+                              CloudBackupSheet.show(context);
+                            },
+                          ),
+                          _buildDrawerDivider(context),
+                          _buildDrawerItem(
+                            context,
+                            icon: Icons.download_rounded,
+                            title: 'Download All Data',
+                            onTap: () {
+                              _downloadAllData(context);
+                            },
+                          ),
+                          _buildDrawerDivider(context),
+                          _buildDrawerItem(
+                            context,
+                            icon: Icons.upload_file_rounded,
+                            title: 'Restore Backup',
+                            onTap: () {
+                              _restoreAllData(context);
+                            },
+                          ),
+                          _buildDrawerItem(
+                            context,
                             icon: Icons.delete_outline_rounded,
                             title: 'Clear Cache & Reset',
                             onTap: () {
                               _resetCache(context, controller);
+                            },
+                          ),
+                          _buildDrawerDivider(context),
+                          _buildDrawerItem(
+                            context,
+                            icon: Icons.bug_report_outlined,
+                            title: 'Local Crash Logs',
+                            onTap: () {
+                              Navigator.pop(context);
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => const CrashLogScreen(),
+                                ),
+                              );
                             },
                           ),
                           _buildDrawerDivider(context),
@@ -388,6 +498,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                                   Text('A premium daily note and activity tracker for Android.'),
                                 ],
                               );
+                            },
+                          ),
+                          _buildDrawerDivider(context),
+                          _buildDrawerItem(
+                            context,
+                            icon: Icons.star_outline_rounded,
+                            title: 'Review LOG App',
+                            onTap: () {
+                              _showReviewSnackBar(context);
                             },
                           ),
                         ],
@@ -504,6 +623,137 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     }
   }
 
+  Future<void> _downloadAllData(BuildContext context) async {
+    final rootNavigator = Navigator.of(context, rootNavigator: true);
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.pop(context); // Close drawer
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      useRootNavigator: true,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+
+    try {
+      final result = await DataExportService.exportAllData();
+      if (rootNavigator.canPop()) {
+        rootNavigator.pop(); // Close loader
+      }
+      if (!context.mounted) return;
+
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: AppTheme.surface(dialogContext),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(
+            'Export Complete',
+            style: TextStyle(color: AppTheme.textPrimaryColor(dialogContext)),
+          ),
+          content: Text(
+            'Exported ${result.totalRecords} records to:\n\n${result.filePath}',
+            style: TextStyle(
+              color: AppTheme.textSecondaryColor(dialogContext),
+              fontSize: 13,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: result.filePath));
+                Navigator.pop(dialogContext);
+                messenger.showSnackBar(
+                  const SnackBar(content: Text('File path copied to clipboard.')),
+                );
+              },
+              child: const Text('Copy Path'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (rootNavigator.canPop()) {
+        rootNavigator.pop(); // Close loader
+      }
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Failed to export data: $e'),
+          backgroundColor: AppTheme.errorColor,
+        ),
+      );
+    }
+  }
+
+  Future<void> _restoreAllData(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.pop(context);
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppTheme.surface(dialogContext),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          'Restore Backup?',
+          style: TextStyle(color: AppTheme.textPrimaryColor(dialogContext)),
+        ),
+        content: Text(
+          'This will replace all local activities, budgets, notes, water logs, and settings with the selected backup file.',
+          style: TextStyle(color: AppTheme.textSecondaryColor(dialogContext)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text(
+              'Restore',
+              style: TextStyle(color: AppTheme.errorColor),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !context.mounted) return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      useRootNavigator: true,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+
+    final rootNavigator = Navigator.of(context, rootNavigator: true);
+    try {
+      final imported = await DataExportService.importFromFile();
+      if (rootNavigator.canPop()) {
+        rootNavigator.pop();
+      }
+      if (!imported) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Backup restored successfully.')),
+      );
+    } catch (e) {
+      if (rootNavigator.canPop()) {
+        rootNavigator.pop();
+      }
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Failed to restore backup: $e'),
+          backgroundColor: AppTheme.errorColor,
+        ),
+      );
+    }
+  }
+
   Future<void> _resetCache(BuildContext context, SettingsController controller) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -548,7 +798,68 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     }
   }
 
+  void _showProUpgradeDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppTheme.surface(context),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            const Icon(Icons.workspace_premium_rounded, color: Colors.amber, size: 28),
+            const SizedBox(width: 8),
+            Text(
+              'LOG Pro Beta',
+              style: TextStyle(
+                color: AppTheme.textPrimaryColor(context),
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'LOG Pro will unlock features like custom color themes, biometric app locks, automated cloud backups, and export options.\n\nAll premium features will be unlocked for early beta testers in the next build! Thank you for testing LOG.',
+          style: TextStyle(
+            color: AppTheme.textSecondaryColor(context),
+            fontSize: 13,
+            height: 1.4,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(
+              'Got It',
+              style: TextStyle(
+                color: AppTheme.primaryAccentColor(context),
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
+  void _showComingSoonSnackBar(BuildContext context, String feature) {
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('$feature option is coming soon in LOG Pro!'),
+        backgroundColor: AppTheme.primaryColor,
+      ),
+    );
+  }
+
+  void _showReviewSnackBar(BuildContext context) {
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Thank you for testing LOG! Custom review link coming soon.'),
+        backgroundColor: AppTheme.successColor,
+      ),
+    );
+  }
 
   Widget _buildDrawerSectionTitle(BuildContext context, String title) {
     return Padding(

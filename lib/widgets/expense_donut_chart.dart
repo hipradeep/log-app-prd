@@ -1,6 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
-import '../theme/app_theme.dart';
+import 'package:log/core/core_ui.dart';
 
 class DonutSegment {
   final String label;

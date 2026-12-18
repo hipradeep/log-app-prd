@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
-import 'app_spacers.dart';
+import '../widgets/app_spacers.dart';
 
 /// A tappable grid of predefined emojis. Displays a highlight on the
 /// currently-selected emoji and calls [onChanged] when a new one is tapped.
@@ -19,6 +19,15 @@ class EmojiPicker extends StatelessWidget {
     '🎯', '📚', '🏋️', '🎮', '🧘', '☕', '🎨', '🎵',
     '💻', '✍️', '🌿', '🏃', '🍳', '📷', '🔬', '🧩',
     '💪', '🚀', '🌙', '⚡', '🎤', '🏊', '🛠️', '📝',
+    '🏆', '🥇', '⚽', '🏀', '🎾', '🚴', '🥗', '💧',
+    '🍎', '🍌', '🥑', '🍔', '🍕', '🚭', '😴', '🧠',
+    '🧹', '🧺', '🛒', '💰', '📈', '📉', '💡', '🔥',
+    '✅', '⭐', '🌞', '🌧️', '❄️', '🌈', '🎁', '📖',
+    '🖊️', '🗓️', '⏰', '🎹', '🎧', '🎬', '📺', '📱',
+    '🧗', '🤸', '🚶', '🧘‍♂️', '🧘‍♀️', '🛏️', '🚿', '🧴',
+    '🐶', '🐱', '🌱', '🌻', '🍵', '🥤', '🍫', '🥦',
+    '🎓', '💼', '🔧', '🔍', '🧪', '🩺', '💊', '🦷',
+    '🏠', '🚗', '✈️', '🗺️', '📦', '🧳', '🎒', '🕹️',
   ];
 
   const EmojiPicker({
@@ -101,16 +110,20 @@ class _EmojiPickerSheetState extends State<_EmojiPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final borderColor = AppTheme.borderColor(context);
+
     return Container(
       decoration: BoxDecoration(
         color: AppTheme.surface(context),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        border: Border.all(color: AppTheme.borderColor(context)),
+        border: Border.all(color: borderColor),
       ),
       child: SingleChildScrollView(
         controller: widget.scrollController,
         padding: EdgeInsets.fromLTRB(
-          24, 16, 24,
+          24,
+          16,
+          24,
           MediaQuery.paddingOf(context).bottom + 24,
         ),
         child: Column(
@@ -121,7 +134,7 @@ class _EmojiPickerSheetState extends State<_EmojiPickerSheet> {
                 width: 36,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: AppTheme.borderColor(context),
+                  color: borderColor,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -137,14 +150,18 @@ class _EmojiPickerSheetState extends State<_EmojiPickerSheet> {
             Wrap(
               spacing: 10,
               runSpacing: 10,
-              children: EmojiPicker.kEmojis.map((emoji) => _EmojiChip(
-                emoji: emoji,
-                isSelected: emoji == _selected,
-                onTap: () {
-                  setState(() => _selected = emoji);
-                  Navigator.pop(context, emoji);
-                },
-              )).toList(),
+              children: EmojiPicker.kEmojis
+                  .map(
+                    (emoji) => _EmojiChip(
+                      emoji: emoji,
+                      isSelected: emoji == _selected,
+                      onTap: () {
+                        setState(() => _selected = emoji);
+                        Navigator.pop(context, emoji);
+                      },
+                    ),
+                  )
+                  .toList(),
             ),
             const VGapLg(),
           ],

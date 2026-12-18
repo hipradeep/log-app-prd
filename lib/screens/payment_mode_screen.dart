@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
-import '../theme/app_theme.dart';
-import '../widgets/full_screen_page.dart';
-import '../widgets/app_spacers.dart';
-import '../services/cache_service.dart';
+import 'package:log/core/core_ui.dart';
+import 'package:log/core/core_services.dart';
 
 // ==================== ICON/COLOR CONSTANTS ====================
 
@@ -119,7 +117,6 @@ class _PaymentModeScreenState extends State<PaymentModeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    Theme.of(context); // CRITICAL: Registers this component to rebuild on theme switch
     return FullScreenPage(
       showScaffold: true,
       isScrollable: true,

@@ -5,22 +5,18 @@ import '../models/check_in.dart';
 import '../models/task.dart';
 import 'app_spacers.dart';
 import 'app_tooltip.dart';
-import '../services/milestone_service.dart';
-import '../services/service_locator.dart';
 
 class DashboardSummaryCard extends StatefulWidget {
   final List<Activity> activities;
   final List<CheckIn> checkIns;
   final List<Task> subTasks;
-  final MilestoneService milestoneService;
 
-  DashboardSummaryCard({
+  const DashboardSummaryCard({
     super.key,
     required this.activities,
     required this.checkIns,
     required this.subTasks,
-    MilestoneService? milestoneService,
-  }) : milestoneService = milestoneService ?? getIt<MilestoneService>();
+  });
 
   @override
   State<DashboardSummaryCard> createState() => _DashboardSummaryCardState();
@@ -95,27 +91,19 @@ class _DashboardSummaryCardState extends State<DashboardSummaryCard> {
 
     for (var activity in widget.activities) {
       final double activityProgress;
-      if (activity.trackingType == 'milestone') {
-        final milestoneProgress = widget.milestoneService.getMilestoneDailyCompletion(activity, widget.subTasks, now);
-        if (milestoneProgress == -1.0) {
-          continue; // Exclude from calculations for today
-        }
-        activityProgress = milestoneProgress;
+      if (activity.trackingType == 'multiple') {
+        final todayTask = widget.subTasks.firstWhere(
+          (s) => s.activityId == activity.id && _isToday(s.timestamp),
+          orElse: () => Task(id: '', activityId: '', taskName: '', timestamp: now, checked: false),
+        );
+        final totalSub = todayTask.subTasks.length;
+        final checkedSub = todayTask.subTasks.where((st) => st.checked).length;
+        activityProgress = totalSub > 0 ? checkedSub / totalSub : 0.0;
       } else {
-        if (activity.trackingType == 'multiple') {
-          final todayTask = widget.subTasks.firstWhere(
-            (s) => s.activityId == activity.id && _isToday(s.timestamp),
-            orElse: () => Task(id: '', activityId: '', taskName: '', timestamp: now, checked: false),
-          );
-          final totalSub = todayTask.subTasks.length;
-          final checkedSub = todayTask.subTasks.where((st) => st.checked).length;
-          activityProgress = totalSub > 0 ? checkedSub / totalSub : 0.0;
-        } else {
-          final todayCount = todayCheckIns.where((c) => c.activityId == activity.id).length;
-          activityProgress = activity.targetCount > 0
-              ? (todayCount / activity.targetCount).clamp(0.0, 1.0)
-              : 0.0;
-        }
+        final todayCount = todayCheckIns.where((c) => c.activityId == activity.id).length;
+        activityProgress = activity.targetCount > 0
+            ? (todayCount / activity.targetCount).clamp(0.0, 1.0)
+            : 0.0;
       }
       
       weightedCompletionSum += (activityProgress * activity.weight);
@@ -181,7 +169,6 @@ class _DashboardSummaryCardState extends State<DashboardSummaryCard> {
                             activities: widget.activities,
                             checkIns: widget.checkIns,
                             subTasks: widget.subTasks,
-                            milestoneService: widget.milestoneService,
                             selectedDayIndex: _selectedDayIndex,
                             onDayTapped: (index) {
                               setState(() {
@@ -330,7 +317,6 @@ class _WeeklyStarsSection extends StatelessWidget {
   final List<Activity> activities;
   final List<CheckIn> checkIns;
   final List<Task> subTasks;
-  final MilestoneService milestoneService;
   final int? selectedDayIndex;
   final ValueChanged<int?> onDayTapped;
 
@@ -338,7 +324,6 @@ class _WeeklyStarsSection extends StatelessWidget {
     required this.activities,
     required this.checkIns,
     required this.subTasks,
-    required this.milestoneService,
     required this.selectedDayIndex,
     required this.onDayTapped,
   });
@@ -371,36 +356,25 @@ class _WeeklyStarsSection extends StatelessWidget {
         double dayMaxStars = 0.0;
 
         for (var activity in activities) {
-          double completionRateOfActivity = 0.0;
-
-          if (activity.trackingType == 'milestone') {
-            final milestoneProgress = milestoneService.getMilestoneDailyCompletion(activity, subTasks, day);
-            if (milestoneProgress == -1.0) {
-              continue;
-            }
-            completionRateOfActivity = milestoneProgress;
+          final double completionRateOfActivity;
+          if (activity.trackingType == 'multiple') {
+            final dayTask = subTasks.firstWhere(
+              (s) => s.activityId == activity.id && _isSameDay(s.timestamp, day),
+              orElse: () => Task(id: '', activityId: '', taskName: '', timestamp: day, checked: false),
+            );
+            final totalSub = dayTask.subTasks.length;
+            final checkedSub = dayTask.subTasks.where((st) => st.checked).length;
+            completionRateOfActivity = totalSub > 0 ? checkedSub / totalSub : 0.0;
           } else {
-            final double activityProgress;
-            if (activity.trackingType == 'multiple') {
-              final dayTask = subTasks.firstWhere(
-                (s) => s.activityId == activity.id && _isSameDay(s.timestamp, day),
-                orElse: () => Task(id: '', activityId: '', taskName: '', timestamp: day, checked: false),
-              );
-              final totalSub = dayTask.subTasks.length;
-              final checkedSub = dayTask.subTasks.where((st) => st.checked).length;
-              activityProgress = totalSub > 0 ? checkedSub / totalSub : 0.0;
-            } else {
-              final todayCount = checkIns
-                  .where((c) =>
-                      c.activityId == activity.id &&
-                      _isSameDay(c.timestamp, day) &&
-                      c.checked)
-                  .length;
-              activityProgress = activity.targetCount > 0
-                  ? (todayCount / activity.targetCount).clamp(0.0, 1.0)
-                  : 0.0;
-            }
-            completionRateOfActivity = activityProgress;
+            final todayCount = checkIns
+                .where((c) =>
+                    c.activityId == activity.id &&
+                    _isSameDay(c.timestamp, day) &&
+                    c.checked)
+                .length;
+            completionRateOfActivity = activity.targetCount > 0
+                ? (todayCount / activity.targetCount).clamp(0.0, 1.0)
+                : 0.0;
           }
 
           dayWeightedCompletionSum += (completionRateOfActivity * activity.weight);

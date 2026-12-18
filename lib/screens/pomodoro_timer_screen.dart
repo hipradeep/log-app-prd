@@ -1,19 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import '../theme/app_theme.dart';
-
-import '../widgets/app_spacers.dart';
-import '../widgets/app_toast.dart';
-import '../models/activity.dart';
-import '../models/task.dart';
-
-import '../services/service_locator.dart';
-import '../services/activity_service.dart';
-import '../services/notification_service.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:log/core/core_ui.dart';
+import 'package:log/core/core_services.dart';
+import 'package:get_it/get_it.dart';
 import '../services/pomodoro_manager.dart';
 
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ Phase enum â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 enum _Phase { countdown, focus }
 
 class PomodoroTimerScreen extends StatefulWidget {
@@ -24,7 +17,7 @@ class PomodoroTimerScreen extends StatefulWidget {
   final int? initialDurationMinutes;
   final int? initialSecondsRemaining;
   final bool? initialIsRunning;
-  final Task? initialMilestoneTask;
+  final Task? initialTask;
   final bool trackSession;
   final bool followUpNext;
   final bool allowPause;
@@ -39,7 +32,7 @@ class PomodoroTimerScreen extends StatefulWidget {
     this.initialDurationMinutes,
     this.initialSecondsRemaining,
     this.initialIsRunning,
-    this.initialMilestoneTask,
+    this.initialTask,
     this.trackSession = true,
     this.followUpNext = true,
     this.allowPause = true,
@@ -62,8 +55,8 @@ class _PomodoroTimerScreenState extends State<PomodoroTimerScreen> {
   bool _trackSession = true;
   bool _followUpNext = true;
 
-  // ── Milestone Tasks for Countdown ───────────────────────────────────────────
-  Task? _milestoneTask;
+  // ── Tasks for Countdown ───────────────────────────────────────────────────
+  Task? _activeTask;
   List<String>? _focusedSubTaskIds;
 
   // ── Countdown ───────────────────────────────────────────────────────────────
@@ -87,7 +80,7 @@ class _PomodoroTimerScreenState extends State<PomodoroTimerScreen> {
       _trackSession = manager.trackSession;
       _followUpNext = manager.followUpNext;
       _focusedSubTaskIds = manager.focusedSubTaskIds;
-      _milestoneTask = manager.milestoneTask;
+      _activeTask = manager.activeTask;
       _totalSeconds = manager.totalSeconds;
     } else {
       final durationMins = widget.initialDurationMinutes ?? widget.activity.focusDuration;
@@ -95,7 +88,7 @@ class _PomodoroTimerScreenState extends State<PomodoroTimerScreen> {
       _trackSession = widget.trackSession;
       _followUpNext = widget.followUpNext;
       _focusedSubTaskIds = widget.focusedSubTaskIds;
-      _milestoneTask = widget.initialMilestoneTask;
+      _activeTask = widget.initialTask;
       
       manager.init(
         activity: widget.activity,
@@ -106,7 +99,7 @@ class _PomodoroTimerScreenState extends State<PomodoroTimerScreen> {
         allowPause: widget.allowPause,
         isRestrictMode: widget.isRestrictMode,
         focusedSubTaskIds: _focusedSubTaskIds,
-        milestoneTask: _milestoneTask,
+        activeTask: _activeTask,
         initialSecondsRemaining: widget.initialSecondsRemaining,
         initialIsRunning: widget.initialIsRunning ?? false,
       );
@@ -114,27 +107,14 @@ class _PomodoroTimerScreenState extends State<PomodoroTimerScreen> {
 
     _countdownNotifier = ValueNotifier<int>(6);
 
-    if (_milestoneTask == null) {
-      if (widget.activity.trackingType == 'milestone') {
-        getIt<ActivityService>().getActiveTaskForActivity(widget.activity.id).then((task) {
+    if (_activeTask == null) {
+      if (widget.activity.trackingType == 'multiple') {
+        GetIt.instance<ActivityService>().getOrCreateTodayTaskForRoutine(widget.activity).then((task) {
           if (mounted) {
             setState(() {
-              _milestoneTask = task;
+              _activeTask = task;
               if (!hasActiveSession) {
-                manager.milestoneTask = task;
-              }
-            });
-          }
-        }).catchError((e) {
-          debugPrint('Error fetching milestone task details in PomodoroTimerScreen: $e');
-        });
-      } else if (widget.activity.trackingType == 'multiple') {
-        getIt<ActivityService>().getOrCreateTodayTaskForRoutine(widget.activity).then((task) {
-          if (mounted) {
-            setState(() {
-              _milestoneTask = task;
-              if (!hasActiveSession) {
-                manager.milestoneTask = task;
+                manager.activeTask = task;
               }
             });
           }
@@ -151,7 +131,9 @@ class _PomodoroTimerScreenState extends State<PomodoroTimerScreen> {
       // Already running globally
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
-        await NotificationService.requestPermissions();
+        await FlutterLocalNotificationsPlugin()
+            .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+            ?.requestNotificationsPermission();
         _startCountdown();
       });
     }
@@ -294,7 +276,7 @@ class _PomodoroTimerScreenState extends State<PomodoroTimerScreen> {
               allowPause: widget.allowPause,
               allowReset: widget.allowReset,
               focusedSubTaskIds: _focusedSubTaskIds,
-              milestoneTask: _milestoneTask,
+              activeTask: _activeTask,
               isRestrictMode: widget.isRestrictMode,
               nextActivity: widget.remainingQueue.isNotEmpty
                   ? widget.remainingQueue.first
@@ -337,7 +319,7 @@ class _CountdownScreen extends StatelessWidget {
             child: Column(
               children: [
                 _CountdownHeader(onCancel: onCancel),
-                const Spacer(),
+                const VGapSm(),
                 Text(
                   activityName,
                   style: TextStyle(
@@ -360,7 +342,6 @@ class _CountdownScreen extends StatelessWidget {
                 ),
                 const VGapLg(),
                 _CountdownIndicator(countdownNotifier: countdownNotifier),
-                const Spacer(),
                 const Spacer(),
               ],
             ),
@@ -477,7 +458,7 @@ class _FocusScreen extends StatefulWidget {
   final bool allowPause;
   final bool allowReset;
   final List<String>? focusedSubTaskIds;
-  final Task? milestoneTask;
+  final Task? activeTask;
   final bool isRestrictMode;
 
   const _FocusScreen({
@@ -497,7 +478,7 @@ class _FocusScreen extends StatefulWidget {
     required this.allowPause,
     this.allowReset = true,
     this.focusedSubTaskIds,
-    this.milestoneTask,
+    this.activeTask,
     required this.isRestrictMode,
   });
 
@@ -558,7 +539,7 @@ class _FocusScreenState extends State<_FocusScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final selectedSubTasks = widget.milestoneTask?.subTasks
+    final selectedSubTasks = widget.activeTask?.subTasks
             .where((st) => widget.focusedSubTaskIds?.contains(st.id) ?? false)
             .toList() ?? [];
 
@@ -583,17 +564,14 @@ class _FocusScreenState extends State<_FocusScreen> {
         ),
         child: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
             child: Column(
               children: [
-                if (!widget.isCompleted)
-                  _FocusHeader(
-                    onBackTapped: _onExitTapped,
-                  )
-                else
-                  const SizedBox(height: 32),
+                _FocusHeader(
+                  onBackTapped: widget.isCompleted ? null : _onExitTapped,
+                ),
                 
-                const VGapMd(),
+                const VGapSm(),
                 
                 Text(
                   widget.activity.name,
@@ -603,7 +581,7 @@ class _FocusScreenState extends State<_FocusScreen> {
                     fontWeight: FontWeight.bold,
                   ),
                   textAlign: TextAlign.center,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
                 if (currentSubTask != null) ...[
@@ -668,33 +646,48 @@ class _FocusScreenState extends State<_FocusScreen> {
 }
 
 class _FocusHeader extends StatelessWidget {
-  final VoidCallback onBackTapped;
+  final VoidCallback? onBackTapped;
 
   const _FocusHeader({
-    required this.onBackTapped,
+    this.onBackTapped,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        GestureDetector(
-          onTap: onBackTapped,
-          child: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: AppTheme.borderColor(context),
-              shape: BoxShape.circle,
+    return SizedBox(
+      height: 48,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          if (onBackTapped != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: GestureDetector(
+                onTap: onBackTapped,
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppTheme.borderColor(context),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    color: AppTheme.textPrimaryColor(context),
+                    size: 16,
+                  ),
+                ),
+              ),
             ),
-            child: Icon(
-              Icons.arrow_back_ios_new_rounded,
-              color: AppTheme.textPrimaryColor(context),
-              size: 16,
+          Text(
+            'Focus',
+            style: TextStyle(
+              fontSize: 18,
+              color: AppTheme.textSecondaryColor(context),
+              fontWeight: FontWeight.w500,
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

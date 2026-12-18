@@ -2,24 +2,27 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/activity.dart';
 import '../models/check_in.dart';
+import '../models/day_plan_item.dart';
 import '../models/task.dart';
 import '../services/activity_service.dart';
 import '../services/check_in_service.dart';
-import '../services/milestone_service.dart';
+import '../services/day_plan_service.dart';
 import '../services/service_locator.dart';
 
 class DashboardController extends ChangeNotifier {
   final ActivityService _activityService;
   final CheckInService _checkInService;
-  final MilestoneService _milestoneService;
+  final DayPlanService _dayPlanService = DayPlanService();
 
   StreamSubscription<List<Activity>>? _activitiesSub;
   StreamSubscription<List<CheckIn>>? _checkInsSub;
   StreamSubscription<List<Task>>? _tasksSub;
+  StreamSubscription<List<DayPlanItem>>? _dayPlanSub;
 
   List<Activity> _activeActivities = [];
   List<CheckIn> _checkIns = [];
   List<Task> _tasks = [];
+  List<DayPlanItem> _dayPlanItems = [];
 
   bool _isLoading = true;
   bool _activitiesLoaded = false;
@@ -32,6 +35,9 @@ class DashboardController extends ChangeNotifier {
   List<Activity> _completedActivities = [];
   List<Activity> _skippedActivities = [];
   List<CheckIn> _todayCheckIns = [];
+  List<DayPlanItem> _pendingCustomTasks = [];
+  List<DayPlanItem> _completedCustomTasks = [];
+  Map<String, DayPlanPriority> _activityPriorityMap = {};
 
   // Getters
   List<Activity> get activeActivities => _activeActivities;
@@ -45,14 +51,15 @@ class DashboardController extends ChangeNotifier {
   List<Activity> get skippedActivities => _skippedActivities;
   List<CheckIn> get todayCheckIns => _todayCheckIns;
   List<Activity> get todayActivities => [..._pendingActivities, ..._completedActivities, ..._skippedActivities];
+  List<DayPlanItem> get pendingCustomTasks => _pendingCustomTasks;
+  List<DayPlanItem> get completedCustomTasks => _completedCustomTasks;
+  Map<String, DayPlanPriority> get activityPriorityMap => _activityPriorityMap;
 
   DashboardController({
     ActivityService? activityService,
     CheckInService? checkInService,
-    MilestoneService? milestoneService,
   }) : _activityService = activityService ?? getIt<ActivityService>(),
-       _checkInService = checkInService ?? getIt<CheckInService>(),
-       _milestoneService = milestoneService ?? getIt<MilestoneService>() {
+       _checkInService = checkInService ?? getIt<CheckInService>() {
     _deactivateAndInit();
   }
 
@@ -60,6 +67,9 @@ class DashboardController extends ChangeNotifier {
     _initStreams();
     _activityService.deactivateFinishedActivities().catchError((e) {
       debugPrint("Error deactivating finished activities in DashboardController: $e");
+    });
+    _activityService.resumeDuePausedActivities().catchError((e) {
+      debugPrint("Error resuming paused activities in DashboardController: $e");
     });
   }
 
@@ -96,6 +106,38 @@ class DashboardController extends ChangeNotifier {
       },
       onError: _handleStreamError,
     );
+
+    _dayPlanSub = _dayPlanService.getItemsForDateStream(DateTime.now()).listen(
+      (items) {
+        _dayPlanItems = items;
+        _recomputeDayPlanCache();
+        notifyListeners();
+      },
+      onError: (e) => debugPrint('DayPlan stream error: $e'),
+    );
+  }
+
+  void _recomputeDayPlanCache() {
+    final pending = <DayPlanItem>[];
+    final completed = <DayPlanItem>[];
+    final priorities = <String, DayPlanPriority>{};
+
+    for (final item in _dayPlanItems) {
+      if (item.activityId != null) {
+        priorities[item.activityId!] = item.priority;
+      } else if (item.isCompleted) {
+        completed.add(item);
+      } else {
+        pending.add(item);
+      }
+    }
+    _pendingCustomTasks = pending;
+    _completedCustomTasks = completed;
+    _activityPriorityMap = priorities;
+  }
+
+  Future<void> toggleCustomTask(DayPlanItem item) async {
+    await _dayPlanService.toggleCompleted(item.id, !item.isCompleted);
   }
 
   bool _isToday(DateTime date, DateTime today) {
@@ -116,12 +158,21 @@ class DashboardController extends ChangeNotifier {
       if (!activity.repeatDays.contains(today.weekday)) {
         continue;
       }
-
-      if (activity.trackingType == 'milestone') {
-        final hasTasksToday = _tasks.any((t) => t.activityId == activity.id && _isToday(t.timestamp, today));
-        if (!hasTasksToday) {
-          continue;
-        }
+      if (activity.startDate != null) {
+        final start = DateTime(
+          activity.startDate!.year,
+          activity.startDate!.month,
+          activity.startDate!.day,
+        );
+        if (today.isBefore(start)) continue;
+      }
+      if (activity.endDate != null) {
+        final end = DateTime(
+          activity.endDate!.year,
+          activity.endDate!.month,
+          activity.endDate!.day,
+        );
+        if (today.isAfter(end)) continue;
       }
 
       final bool isSkipped = _checkIns.any((c) =>
@@ -134,22 +185,17 @@ class DashboardController extends ChangeNotifier {
         continue;
       }
 
-      final bool isCompleted;
-      if (activity.trackingType == 'milestone') {
-        isCompleted = _milestoneService.isMilestoneCompletedToday(activity, _tasks);
+      final int todayCount;
+      if (activity.trackingType == 'multiple') {
+        final todayTask = _tasks.firstWhere(
+          (s) => s.activityId == activity.id && _isToday(s.timestamp, today) && s.subTasks.isNotEmpty,
+          orElse: () => Task(id: '', activityId: '', taskName: '', timestamp: today, checked: false),
+        );
+        todayCount = todayTask.subTasks.where((st) => st.checked).length;
       } else {
-        final int todayCount;
-        if (activity.trackingType == 'multiple') {
-          final todayTask = _tasks.firstWhere(
-            (s) => s.activityId == activity.id && _isToday(s.timestamp, today) && s.subTasks.isNotEmpty,
-            orElse: () => Task(id: '', activityId: '', taskName: '', timestamp: today, checked: false),
-          );
-          todayCount = todayTask.subTasks.where((st) => st.checked).length;
-        } else {
-          todayCount = _todayCheckIns.where((c) => c.activityId == activity.id).length;
-        }
-        isCompleted = todayCount >= activity.targetCount;
+        todayCount = _todayCheckIns.where((c) => c.activityId == activity.id).length;
       }
+      final bool isCompleted = todayCount >= activity.targetCount;
 
       if (isCompleted) {
         completed.add(activity);
@@ -259,6 +305,7 @@ class DashboardController extends ChangeNotifier {
     _activitiesSub?.cancel();
     _checkInsSub?.cancel();
     _tasksSub?.cancel();
+    _dayPlanSub?.cancel();
     super.dispose();
   }
 }

@@ -80,24 +80,6 @@ class ActivityHeatmap extends StatelessWidget {
       }
       final checkedCount = task.subTasks.where((st) => st.checked).length;
       return (checkedCount / task.subTasks.length).clamp(0.0, 1.0);
-    } else if (activity.trackingType == 'milestone') {
-      final milestoneTasks = tasks.where((t) {
-        final taskDay = DateTime(t.timestamp.year, t.timestamp.month, t.timestamp.day);
-        return !taskDay.isAfter(day);
-      }).toList();
-
-      if (milestoneTasks.isEmpty) return 0.0;
-
-      double totalProgress = 0.0;
-      for (var t in milestoneTasks) {
-        if (t.subTasks.isEmpty) {
-          totalProgress += t.checked ? 1.0 : 0.0;
-        } else {
-          final completed = t.subTasks.where((st) => st.checked).length;
-          totalProgress += (completed / t.subTasks.length);
-        }
-      }
-      return (totalProgress / milestoneTasks.length).clamp(0.0, 1.0);
     }
     return 0.0;
   }
@@ -166,7 +148,7 @@ class ActivityHeatmap extends StatelessWidget {
     Theme.of(context);
     final typeColor = activity.trackingType == 'multiple'
         ? AppTheme.secondaryColor
-        : (activity.trackingType == 'milestone' ? AppTheme.warningColor : AppTheme.primaryColor);
+        : AppTheme.primaryColor;
 
     final grid = _getHeatmapGridData();
     const rowLabels = ['M', '', 'W', '', 'F', '', 'S'];

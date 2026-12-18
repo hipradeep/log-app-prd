@@ -300,7 +300,7 @@ class _TrackActivitiesScreenState extends State<TrackActivitiesScreen> {
     return AppEmptyState(
       icon: Icons.playlist_add_rounded,
       title: 'No Activities Tracked',
-      description: 'Create daily check-in habits, recurring tasks, or milestone activities.',
+      description: 'Create daily check-in habits or recurring tasks.',
       actionLabel: 'Add Activity',
       onActionPressed: _navigateToAddActivity,
     );
@@ -324,6 +324,8 @@ class _TrackActivitiesScreenState extends State<TrackActivitiesScreen> {
             double weight = 1.0,
             int focusDuration = 25,
             bool isPomodoroFocusEnabled = false,
+            String? symbolType,
+            String? symbolValue,
           }) {
             _addActivity(
               name, trackingType, targetCount,
@@ -339,6 +341,8 @@ class _TrackActivitiesScreenState extends State<TrackActivitiesScreen> {
               weight: weight,
               focusDuration: focusDuration,
               isPomodoroFocusEnabled: isPomodoroFocusEnabled,
+              symbolType: symbolType,
+              symbolValue: symbolValue,
             );
           },
         ),
@@ -371,6 +375,8 @@ class _TrackActivitiesScreenState extends State<TrackActivitiesScreen> {
     double weight = 1.0,
     int focusDuration = 25,
     bool isPomodoroFocusEnabled = false,
+    String? symbolType,
+    String? symbolValue,
   }) async {
     try {
       await _controller.createActivity(
@@ -387,6 +393,8 @@ class _TrackActivitiesScreenState extends State<TrackActivitiesScreen> {
         weight: weight,
         focusDuration: focusDuration,
         isPomodoroFocusEnabled: isPomodoroFocusEnabled,
+        symbolType: symbolType,
+        symbolValue: symbolValue,
       );
     } catch (e) {
       if (mounted) {
@@ -430,8 +438,6 @@ class ActivityCard extends StatelessWidget {
     switch (trackingType) {
       case 'multiple':
         return (icon: Icons.repeat_rounded, label: 'Multiple', color: AppTheme.secondaryColor);
-      case 'milestone':
-        return (icon: Icons.flag_rounded, label: 'Milestone', color: AppTheme.warningColor);
       case 'single':
       default:
         return (icon: Icons.bolt_rounded, label: 'Single', color: AppTheme.primaryColor);
@@ -475,9 +481,6 @@ class ActivityCard extends StatelessWidget {
     switch (activity.trackingType) {
       case 'multiple':
         typeIcon = Icons.repeat_rounded;
-        break;
-      case 'milestone':
-        typeIcon = Icons.flag_rounded;
         break;
       case 'single':
       default:

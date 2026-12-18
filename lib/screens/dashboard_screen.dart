@@ -7,43 +7,40 @@ import '../widgets/app_spacers.dart';
 import '../widgets/glow_blob.dart';
 import '../widgets/full_screen_page.dart';
 import '../widgets/activity_check_in_sheet.dart';
+import '../widgets/party_celebration_overlay.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/activity_chip.dart';
 
 import '../models/activity.dart';
-import '../models/check_in.dart';
-import '../models/task.dart';
+import '../models/day_plan_item.dart';
 import '../services/note_service.dart';
 import '../services/check_in_service.dart';
-import '../services/milestone_service.dart';
 import '../services/service_locator.dart';
 import 'note_write_screen.dart';
 import 'calendar_scheduler_screen.dart';
 import '../controllers/dashboard_controller.dart';
 import '../widgets/app_provider.dart';
-import '../widgets/dashboard_quick_actions.dart';
-import '../widgets/add_transaction_sheet.dart';
-import '../widgets/water_log_sheet.dart';
-import '../widgets/app_empty_state.dart';
-import '../widgets/dashboard_summary_card.dart';
-import 'track_activities_screen.dart';
 import 'pomodoro_activities_screen.dart';
 import 'pomodoro_timer_screen.dart';
 import '../services/cache_service.dart';
+import '../widgets/dashboard_quick_actions.dart';
+import '../widgets/add_transaction_sheet.dart';
+import '../widgets/water_log_sheet.dart';
+
+import '../widgets/app_empty_state.dart';
+import 'track_activities_screen.dart';
+import '../widgets/dashboard_summary_card.dart';
 
 class DashboardScreen extends StatefulWidget {
   final CheckInService checkInService;
   final NoteService noteService;
-  final MilestoneService milestoneService;
 
   DashboardScreen({
     super.key,
     CheckInService? checkInService,
     NoteService? noteService,
-    MilestoneService? milestoneService,
   })  : checkInService = checkInService ?? getIt<CheckInService>(),
-        noteService = noteService ?? getIt<NoteService>(),
-        milestoneService = milestoneService ?? getIt<MilestoneService>();
+        noteService = noteService ?? getIt<NoteService>();
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -68,19 +65,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _noteService = widget.noteService;
     _controller = DashboardController(
       checkInService: widget.checkInService,
-      milestoneService: widget.milestoneService,
     );
   }
 
   @override
   void dispose() {
+    _selectedActivityIds.dispose();
     _controller.dispose();
     super.dispose();
-  }
-
-  bool _isToday(DateTime date) {
-    final now = DateTime.now();
-    return date.day == now.day && date.month == now.month && date.year == now.year;
   }
 
   @override
@@ -94,6 +86,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             showScaffold: false,
             isScrollable: true,
             title: 'LOG',
+            headerSpacing: 88.0,
             padding: EdgeInsets.zero,
             actions: [
               GestureDetector(
@@ -113,56 +106,64 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ],
             backgroundWidgets: _buildBackgroundWidgets(context),
-            children: controller.errorMessage != null
-                ? [
-                    SizedBox(
-                      height: MediaQuery.sizeOf(context).height - 200,
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 24),
-                          child: Text(
-                            'Failed to load dashboard:\n${controller.errorMessage}',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: AppTheme.errorColor),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ]
-                : (controller.isLoading
-                    ? [
-                        SizedBox(
-                          height: MediaQuery.sizeOf(context).height - 200,
-                          child: Center(
-                            child: CircularProgressIndicator(color: AppTheme.primaryColor),
-                          ),
-                        ),
-                      ]
-                    : [
-                        _buildHeaderDate(context),
-                        const VGapMd(),
-                        DashboardSummaryCard(
-                          activities: controller.todayActivities,
-                          checkIns: controller.checkIns,
-                          subTasks: controller.tasks,
-                        ),
-                        const VGapSm(),
-                        DashboardQuickActions(
-                          onFocus: _handleFocusAction,
-                          onWater: _handleWaterAction,
-                          onNewJournal: _handleNewJournalAction,
-                          onAddTransaction: _handleAddTransactionAction,
-                        ),
-                        const VGapSm(),
-                        _buildActivitiesAndCalendarSection(context, controller),
-                        const VGapXxl(),
-                        const VGapXxl(),
-                        const VGapXxl(),
-                      ]),
+            children: _buildBodyChildren(context, controller),
           );
-        }
+        },
       ),
     );
+  }
+
+  List<Widget> _buildBodyChildren(BuildContext context, DashboardController controller) {
+    if (controller.errorMessage != null) {
+      return [
+        SizedBox(
+          height: MediaQuery.sizeOf(context).height - 200,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Text(
+                'Failed to load dashboard:\n${controller.errorMessage}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppTheme.errorColor),
+              ),
+            ),
+          ),
+        ),
+      ];
+    }
+    if (controller.isLoading) {
+      return [
+        SizedBox(
+          height: MediaQuery.sizeOf(context).height - 200,
+          child: Center(
+            child: CircularProgressIndicator(color: AppTheme.primaryColor),
+          ),
+        ),
+      ];
+    }
+    return [
+      _buildHeaderDate(context),
+      const VGapMd(),
+      RepaintBoundary(
+        child: DashboardSummaryCard(
+          activities: controller.todayActivities,
+          checkIns: controller.checkIns,
+          subTasks: controller.tasks,
+        ),
+      ),
+      const VGapSm(),
+      DashboardQuickActions(
+        onFocus: _handleFocusAction,
+        onWater: _handleWaterAction,
+        onNewJournal: _handleNewJournalAction,
+        onAddTransaction: _handleAddTransactionAction,
+      ),
+      const VGapSm(),
+      _buildActivitiesAndCalendarSection(context, controller),
+      const VGapXxl(),
+      const VGapXxl(),
+      const VGapXxl(),
+    ];
   }
 
   List<Widget> _buildBackgroundWidgets(BuildContext context) {
@@ -204,7 +205,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildActivitiesAndCalendarSection(BuildContext context, DashboardController controller) {
-    if (controller.todayActivities.isEmpty) {
+    if (controller.todayActivities.isEmpty &&
+        controller.pendingCustomTasks.isEmpty &&
+        controller.completedCustomTasks.isEmpty) {
       return AppEmptyState(
         icon: Icons.playlist_add_check_rounded,
         title: 'No Activities for Today',
@@ -214,32 +217,156 @@ class _DashboardScreenState extends State<DashboardScreen> {
       );
     }
 
+    // O(1) lookup maps for today's counts instead of O(N*M) list scans per activity
+    final now = DateTime.now();
+    final Map<String, int> todayTaskCountByActivity = {};
+    for (final s in controller.tasks) {
+      if (s.subTasks.isNotEmpty &&
+          s.timestamp.day == now.day &&
+          s.timestamp.month == now.month &&
+          s.timestamp.year == now.year &&
+          !todayTaskCountByActivity.containsKey(s.activityId)) {
+        todayTaskCountByActivity[s.activityId] = s.subTasks.where((st) => st.checked).length;
+      }
+    }
+    final Map<String, int> todayCheckInCountByActivity = {};
+    for (final c in controller.todayCheckIns) {
+      todayCheckInCountByActivity[c.activityId] =
+          (todayCheckInCountByActivity[c.activityId] ?? 0) + 1;
+    }
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _buildActiveActivitiesList(context, controller.pendingActivities, controller.todayCheckIns, controller.tasks, isCompletedList: false),
+        _buildActiveActivitiesList(
+          context,
+          controller.pendingActivities,
+          todayCheckInCountByActivity,
+          todayTaskCountByActivity,
+          customTasks: controller.pendingCustomTasks,
+          priorityMap: controller.activityPriorityMap,
+          onToggleCustomTask: controller.toggleCustomTask,
+          isCompletedList: false,
+        ),
         if (controller.skippedActivities.isNotEmpty) ...[
           const VGapSm(),
-          _buildActiveActivitiesList(context, controller.skippedActivities, controller.todayCheckIns, controller.tasks, isCompletedList: false, isSkippedList: true),
+          _buildActiveActivitiesList(
+            context,
+            controller.skippedActivities,
+            todayCheckInCountByActivity,
+            todayTaskCountByActivity,
+            priorityMap: controller.activityPriorityMap,
+            isCompletedList: false,
+            isSkippedList: true,
+          ),
         ],
-        if (controller.completedActivities.isNotEmpty) ...[
+        if (controller.completedActivities.isNotEmpty ||
+            controller.completedCustomTasks.isNotEmpty) ...[
           const VGapSm(),
-          _buildActiveActivitiesList(context, controller.completedActivities, controller.todayCheckIns, controller.tasks, isCompletedList: true),
+          _buildActiveActivitiesList(
+            context,
+            controller.completedActivities,
+            todayCheckInCountByActivity,
+            todayTaskCountByActivity,
+            customTasks: controller.completedCustomTasks,
+            priorityMap: controller.activityPriorityMap,
+            onToggleCustomTask: controller.toggleCustomTask,
+            isCompletedList: true,
+          ),
         ],
         const VGapSm(),
       ],
     );
   }
 
+  static int _priorityRank(DayPlanPriority? p) {
+    return switch (p) {
+      DayPlanPriority.high => 0,
+      DayPlanPriority.medium => 1,
+      DayPlanPriority.low => 2,
+      null => 3,
+    };
+  }
+
   Widget _buildActiveActivitiesList(
     BuildContext context,
     List<Activity> activities,
-    List<CheckIn> todayCheckIns,
-    List<Task> allTasks, {
+    Map<String, int> todayCheckInCountByActivity,
+    Map<String, int> todayTaskCountByActivity, {
+    List<DayPlanItem> customTasks = const [],
+    Map<String, DayPlanPriority> priorityMap = const {},
+    Future<void> Function(DayPlanItem item)? onToggleCustomTask,
     required bool isCompletedList,
     bool isSkippedList = false,
   }) {
-    if (activities.isEmpty) return const SizedBox.shrink();
+    if (activities.isEmpty && customTasks.isEmpty) return const SizedBox.shrink();
+
+    final List<({int rank, Widget chip})> entries = [
+      for (final activity in activities)
+        (
+          rank: _priorityRank(priorityMap[activity.id]),
+          chip: Builder(
+            builder: (context) {
+              final int count = activity.trackingType == 'multiple'
+                  ? (todayTaskCountByActivity[activity.id] ?? 0)
+                  : (todayCheckInCountByActivity[activity.id] ?? 0);
+              return ActivityChip(
+                key: ValueKey(activity.id),
+                activity: activity,
+                todayCount: count,
+                isSkipped: isSkippedList,
+                isSelected: _selectedActivityIds.value.contains(activity.id),
+                priority: priorityMap[activity.id],
+                onTap: () {
+                  if (_selectedActivityIds.value.isNotEmpty && !isCompletedList) {
+                    final newSet = Set<String>.from(_selectedActivityIds.value);
+                    if (newSet.contains(activity.id)) {
+                      newSet.remove(activity.id);
+                    } else {
+                      newSet.add(activity.id);
+                    }
+                    _selectedActivityIds.value = newSet;
+                    return;
+                  }
+                  showModalBottomSheet(
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: Colors.transparent,
+                    builder: (context) => ActivityCheckInSheet(
+                      activity: activity,
+                    ),
+                  );
+                },
+                onLongPress: isCompletedList
+                    ? null
+                    : () {
+                        final newSet = Set<String>.from(_selectedActivityIds.value);
+                        if (newSet.contains(activity.id)) {
+                          newSet.remove(activity.id);
+                        } else {
+                          newSet.add(activity.id);
+                        }
+                        _selectedActivityIds.value = newSet;
+                      },
+              );
+            },
+          ),
+        ),
+      for (final task in customTasks)
+        (
+          rank: _priorityRank(task.priority),
+          chip: _CustomTaskChip(
+            key: ValueKey('custom_${task.id}'),
+            item: task,
+            onTap: () {
+              if (!task.isCompleted) {
+                PartyCelebrationOverlay.show(context);
+              }
+              onToggleCustomTask?.call(task);
+            },
+          ),
+        ),
+    ]..sort((a, b) => a.rank.compareTo(b.rank));
 
     return ValueListenableBuilder<Set<String>>(
       valueListenable: _selectedActivityIds,
@@ -322,7 +449,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           color: AppTheme.warningColor, 
                           size: 12,
                         ),
-                        const SizedBox(width: 4),
+                        const HGapXs(),
                         Text(
                           'Skip',
                           style: AppTheme.bodySmall.copyWith(
@@ -356,7 +483,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           color: AppTheme.successColor, 
                           size: 12,
                         ),
-                        const SizedBox(width: 4),
+                        const HGapXs(),
                         Text(
                           'Activate',
                           style: AppTheme.bodySmall.copyWith(
@@ -376,67 +503,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: activities.map((activity) {
-              final int count;
-              int? targetCountOverride;
-              bool? isCompletedOverride;
-
-              if (activity.trackingType == 'multiple') {
-                final todayTask = allTasks.firstWhere(
-                  (s) => s.activityId == activity.id && _isToday(s.timestamp) && s.subTasks.isNotEmpty,
-                  orElse: () => Task(id: '', activityId: '', taskName: '', timestamp: DateTime.now(), checked: false),
-                );
-                count = todayTask.subTasks.where((st) => st.checked).length;
-              } else if (activity.trackingType == 'milestone') {
-                final todayTasks = allTasks.where((s) => s.activityId == activity.id && _isToday(s.timestamp)).toList();
-                count = todayTasks.where((s) => s.checked).length;
-                targetCountOverride = todayTasks.length;
-                isCompletedOverride = widget.milestoneService.isMilestoneCompletedToday(activity, allTasks) && !isSkippedList;
-              } else {
-                count = todayCheckIns.where((c) => c.activityId == activity.id).length;
-              }
-
-              return ActivityChip(
-                key: ValueKey(activity.id),
-                activity: activity,
-                todayCount: count,
-                targetCountOverride: targetCountOverride,
-                isCompletedOverride: isCompletedOverride,
-                isSkipped: isSkippedList,
-                isSelected: selectedIds.contains(activity.id),
-                onTap: () {
-                  // In multi-select mode: tap toggles selection (not for completed section)
-                  if (_selectedActivityIds.value.isNotEmpty && !isCompletedList) {
-                    final newSet = Set<String>.from(_selectedActivityIds.value);
-                    if (newSet.contains(activity.id)) {
-                      newSet.remove(activity.id);
-                    } else {
-                      newSet.add(activity.id);
-                    }
-                    _selectedActivityIds.value = newSet;
-                    return;
-                  }
-                  showModalBottomSheet(
-                    context: context,
-                    isScrollControlled: true,
-                    backgroundColor: Colors.transparent,
-                    builder: (context) => ActivityCheckInSheet(
-                      activity: activity,
-                    ),
-                  );
-                },
-                // Disable long press for completed section (no action available)
-                onLongPress: isCompletedList ? null : () {
-                  final newSet = Set<String>.from(_selectedActivityIds.value);
-                  if (newSet.contains(activity.id)) {
-                    newSet.remove(activity.id);
-                  } else {
-                    newSet.add(activity.id);
-                  }
-                  _selectedActivityIds.value = newSet;
-                },
-              );
-            }).toList(),
+            children: entries.map((e) => e.chip).toList(),
           ),
         ],
       ),
@@ -651,6 +718,100 @@ class _DashboardScreenState extends State<DashboardScreen> {
       context,
       MaterialPageRoute(
         builder: (context) => const TrackActivitiesScreen(),
+      ),
+    );
+  }
+}
+
+class _CustomTaskChip extends StatelessWidget {
+  final DayPlanItem item;
+  final VoidCallback onTap;
+
+  const _CustomTaskChip({
+    super.key,
+    required this.item,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final Color priorityColor = switch (item.priority) {
+      DayPlanPriority.high => AppTheme.errorColor,
+      DayPlanPriority.medium => AppTheme.warningColor,
+      DayPlanPriority.low => AppTheme.primaryColor,
+    };
+    final isCompleted = item.isCompleted;
+    final accentColor = isCompleted ? AppTheme.successColor : priorityColor;
+
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: accentColor.withValues(alpha: isCompleted ? 0.12 : 0.08),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: accentColor.withValues(alpha: isCompleted ? 0.35 : 0.25),
+            width: 1,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 22,
+              height: 22,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  CircularProgressIndicator(
+                    value: isCompleted ? 1.0 : 0.0,
+                    strokeWidth: 2.5,
+                    backgroundColor: AppTheme.borderColor(context),
+                    valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+                  ),
+                  if (isCompleted)
+                    Icon(
+                      Icons.check_rounded,
+                      color: accentColor,
+                      size: 12,
+                    )
+                  else
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: priorityColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const HGapSm(),
+            if (item.symbolValue != null && item.symbolValue!.isNotEmpty) ...[
+              Text(item.symbolValue!, style: const TextStyle(fontSize: 13)),
+              const HGapXs(),
+            ],
+            Flexible(
+              child: Text(
+                item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: isCompleted
+                      ? AppTheme.textSecondaryColor(context)
+                      : AppTheme.textPrimaryColor(context),
+                  decoration: isCompleted ? TextDecoration.lineThrough : null,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

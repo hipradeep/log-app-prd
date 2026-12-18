@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
-import '../theme/app_theme.dart';
-import '../widgets/full_screen_page.dart';
-import '../widgets/app_spacers.dart';
-import '../services/cache_service.dart';
+import 'package:log/core/core_ui.dart';
+import 'package:log/core/core_services.dart';
 
 // ==================== ICON/COLOR CONSTANTS ====================
 
@@ -44,7 +42,7 @@ const List<Color> _availableColors = [
   Colors.grey,
 ];
 
-IconData getIconDataByName(String name) {
+IconData _getIconDataByName(String name) {
   switch (name) {
     case 'flight_rounded': return Icons.flight_rounded;
     case 'fastfood_rounded': return Icons.fastfood_rounded;
@@ -142,7 +140,6 @@ class _ExpenseCategoryScreenState extends State<ExpenseCategoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    Theme.of(context); // CRITICAL: Registers this component to rebuild on theme switch
     return FullScreenPage(
       showScaffold: true,
       isScrollable: true,
@@ -185,7 +182,7 @@ class _ExpenseCategoryScreenState extends State<ExpenseCategoryScreen> {
     if (_controller.isLoading) {
       return Center(
         child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 40),
+          padding: const EdgeInsets.symmetric(vertical: 40),
           child: CircularProgressIndicator(color: AppTheme.primaryColor),
         ),
       );
@@ -227,7 +224,7 @@ class _CategoryItem extends StatelessWidget {
     final int colorVal = data['color'] as int? ?? Colors.grey.toARGB32();
     final int count = data['count'] as int? ?? 0;
     final Color color = Color(colorVal);
-    final IconData icon = getIconDataByName(iconName);
+    final IconData icon = _getIconDataByName(iconName);
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 4),

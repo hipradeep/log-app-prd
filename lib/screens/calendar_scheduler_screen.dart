@@ -510,7 +510,7 @@ class _CalendarSchedulerScreenState extends State<CalendarSchedulerScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              DateFormat('d MMM').format(controller.selectedDate),
+                              DateFormat('d MMMM').format(controller.selectedDate),
                               style: GoogleFonts.outfit(
                                 color: AppTheme.textPrimaryColor(context),
                                 fontWeight: FontWeight.bold,
@@ -536,9 +536,7 @@ class _CalendarSchedulerScreenState extends State<CalendarSchedulerScreen> {
                         ),
                       ),
                       Icon(
-                        _isMonthViewExpanded
-                            ? Icons.keyboard_arrow_up_rounded
-                            : Icons.keyboard_arrow_down_rounded,
+                        _isMonthViewExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
                         size: 20,
                         color: AppTheme.textSecondaryColor(context).withValues(alpha: 0.5),
                       ),
@@ -549,18 +547,14 @@ class _CalendarSchedulerScreenState extends State<CalendarSchedulerScreen> {
                           children: [
                             Icon(
                               Icons.diamond_rounded,
-                              color: AppTheme.isDarkMode(context)
-                                  ? const Color(0xFF22D3EE)
-                                  : const Color(0xFF0891B2),
+                              color: AppTheme.isDarkMode(context) ? const Color(0xFF22D3EE) : const Color(0xFF0891B2),
                               size: 13,
                             ),
                             const SizedBox(width: 3),
                             Text(
                               '${controller.getTotalDiamondsForHistory()}',
                               style: GoogleFonts.outfit(
-                                color: AppTheme.isDarkMode(context)
-                                    ? const Color(0xFF22D3EE)
-                                    : const Color(0xFF0891B2),
+                                color: AppTheme.isDarkMode(context) ? const Color(0xFF22D3EE) : const Color(0xFF0891B2),
                                 fontWeight: FontWeight.bold,
                                 fontSize: 11,
                               ),
@@ -939,7 +933,7 @@ class DateCell extends StatelessWidget {
     required this.isExpanded,
     this.isCurrentMonth = true,
     this.completionFraction,
-    this.stars = 0.0,
+    required this.stars,
     required this.onDateSelected,
   });
 
@@ -965,7 +959,7 @@ class DateCell extends StatelessWidget {
       height: 32,
       decoration: BoxDecoration(
         color: isSelected
-            ? const Color(0xFFF43F5E) // Premium coral color
+            ? AppTheme.primaryColor
             : Colors.transparent,
         shape: BoxShape.circle,
         border: isToday && !isSelected
@@ -984,9 +978,7 @@ class DateCell extends StatelessWidget {
                   Icons.diamond_rounded,
                   color: isSelected
                       ? Colors.white
-                      : (AppTheme.isDarkMode(context)
-                          ? const Color(0xFF22D3EE)
-                          : const Color(0xFF0891B2)),
+                      : (AppTheme.isDarkMode(context) ? const Color(0xFF22D3EE) : const Color(0xFF0891B2)),
                   size: 14,
                 )
               : Text(
@@ -994,9 +986,7 @@ class DateCell extends StatelessWidget {
                   style: GoogleFonts.outfit(
                     color: isSelected
                         ? Colors.white
-                        : (isToday
-                            ? AppTheme.primaryAccentColor(context)
-                            : AppTheme.textPrimaryColor(context)),
+                        : (isToday ? AppTheme.primaryAccentColor(context) : AppTheme.textPrimaryColor(context)),
                     fontSize: 12,
                     fontWeight: isSelected || isToday ? FontWeight.bold : FontWeight.normal,
                     height: 1.0,
@@ -1016,9 +1006,7 @@ class DateCell extends StatelessWidget {
                 Text(
                   stars.toInt().toString(),
                   style: GoogleFonts.outfit(
-                    color: isSelected
-                        ? Colors.white.withValues(alpha: 0.9)
-                        : Colors.amber[300],
+                    color: isSelected ? Colors.white.withValues(alpha: 0.9) : Colors.amber[300],
                     fontSize: 8,
                     fontWeight: FontWeight.bold,
                     height: 1.0,
@@ -1033,7 +1021,9 @@ class DateCell extends StatelessWidget {
 
     Widget cellContent;
     if (completionFraction != null) {
-      final Color progressColor = const Color(0xFFF43F5E); // Brand coral
+      final Color progressColor = completionFraction! >= 1.0
+          ? AppTheme.successColor
+          : AppTheme.primaryAccentColor(context);
       final Color trackColor = isSelected
           ? Colors.white.withValues(alpha: 0.3)
           : AppTheme.textSecondaryColor(context).withValues(alpha: 0.1);

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/budget.dart';
-import '../theme/app_theme.dart';
-import 'app_spacers.dart';
+import 'package:log/core/core_ui.dart';
 import 'budget_daily_expense_graph.dart';
 import 'budget_monthly_expense_graph.dart';
 
@@ -20,8 +19,26 @@ class BudgetExpenseGraph extends StatefulWidget {
 }
 
 class _BudgetExpenseGraphState extends State<BudgetExpenseGraph> {
-  String _viewType = '7d'; // '7d', 'monthly'
+  late String _viewType; // '7d', 'monthly'
   bool _showLabels = false;
+
+  bool get _isInactiveBudget => !widget.budget.isActive || widget.budget.isPeriodOver;
+
+  @override
+  void initState() {
+    super.initState();
+    _viewType = _isInactiveBudget ? 'monthly' : '7d';
+  }
+
+  @override
+  void didUpdateWidget(covariant BudgetExpenseGraph oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.budget.id != widget.budget.id ||
+        oldWidget.budget.isActive != widget.budget.isActive ||
+        oldWidget.budget.isPeriodOver != widget.budget.isPeriodOver) {
+      _viewType = _isInactiveBudget ? 'monthly' : '7d';
+    }
+  }
 
   Widget _buildWindowButton(String viewType, String title) {
     final isActive = _viewType == viewType;
@@ -83,7 +100,7 @@ class _BudgetExpenseGraphState extends State<BudgetExpenseGraph> {
                 ),
               ),
               const Spacer(),
-              if (_viewType == 'monthly') ...[
+              if (_viewType == 'monthly' || _isInactiveBudget) ...[
                 GestureDetector(
                   onTap: () {
                     setState(() {
@@ -99,21 +116,23 @@ class _BudgetExpenseGraphState extends State<BudgetExpenseGraph> {
                     child: Icon(
                       _showLabels ? Icons.visibility_rounded : Icons.visibility_off_rounded,
                       size: 16,
-                      color: _showLabels 
-                          ? AppTheme.primaryAccentColor(context) 
+                      color: _showLabels
+                          ? AppTheme.primaryAccentColor(context)
                           : AppTheme.textSecondaryColor(context).withValues(alpha: 0.6),
                     ),
                   ),
                 ),
-                const HGapSm(),
+                if (!_isInactiveBudget) const HGapSm(),
               ],
-              _buildWindowButton('7d', 'W'),
-              const HGapSm(),
-              _buildWindowButton('monthly', 'M'),
+              if (!_isInactiveBudget) ...[
+                _buildWindowButton('7d', 'W'),
+                const HGapSm(),
+                _buildWindowButton('monthly', 'M'),
+              ],
             ],
           ),
           const VGapMd(),
-          if (_viewType == 'monthly')
+          if (_viewType == 'monthly' || _isInactiveBudget)
             BudgetMonthlyExpenseGraph(
               budget: widget.budget,
               transactions: widget.transactions,

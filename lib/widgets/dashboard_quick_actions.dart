@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import '../screens/activity_grid_screen.dart';
+import '../screens/day_planner_screen.dart';
 import '../services/cache_service.dart';
 import 'app_spacers.dart';
 
@@ -152,6 +154,38 @@ class _DashboardQuickActionsState extends State<DashboardQuickActions> {
         label: 'Expense',
         accentColor: AppTheme.successColor,
         onTap: widget.onAddTransaction,
+      );
+    } else if (action == 'Day planner') {
+      return _buildActionButton(
+        context: context,
+        title: 'Day planner',
+        emoji: '📅',
+        label: 'Activity Grid',
+        accentColor: Colors.orange,
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const ActivityGridScreen(),
+            ),
+          );
+        },
+      );
+    } else if (action == 'Priority planner') {
+      return _buildActionButton(
+        context: context,
+        title: 'Priority planner',
+        emoji: '📋',
+        label: 'Day Planner',
+        accentColor: AppTheme.primaryColor,
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const DayPlannerScreen(),
+            ),
+          );
+        },
       );
     }
     return null;

@@ -12,6 +12,9 @@ class CacheService {
   final StreamController<List<String>> _quickActionsController = StreamController<List<String>>.broadcast();
   Stream<List<String>> get quickActionsStream => _quickActionsController.stream;
 
+  final StreamController<void> _cacheResetController = StreamController<void>.broadcast();
+  Stream<void> get onCacheReset => _cacheResetController.stream;
+
   File? _cacheFile;
 
   Future<File> get _file async {
@@ -117,6 +120,7 @@ class CacheService {
     } catch (e) {
       // Ignore
     }
+    _cacheResetController.add(null);
   }
 
   Future<void> saveThemeMode(String mode) async {
@@ -416,6 +420,32 @@ class CacheService {
     final cache = await _readCache();
     cache.remove('active_pomodoro_session');
     await _writeCache(cache);
+  }
+
+  Future<void> saveNotificationScannerEnabled(bool enabled) async {
+    final cache = await _readCache();
+    cache['notification_scanner_enabled'] = enabled;
+    await _writeCache(cache);
+  }
+
+  Future<bool> getNotificationScannerEnabled() async {
+    final cache = await _readCache();
+    return cache['notification_scanner_enabled'] as bool? ?? true;
+  }
+
+  Future<void> savePomodoroReadyPreferences(Map<String, bool> preferences) async {
+    final cache = await _readCache();
+    cache['pomodoro_ready_preferences'] = preferences;
+    await _writeCache(cache);
+  }
+
+  Future<Map<String, bool>> getPomodoroReadyPreferences() async {
+    final cache = await _readCache();
+    final raw = cache['pomodoro_ready_preferences'];
+    if (raw is Map) {
+      return raw.map((key, value) => MapEntry(key.toString(), value == true));
+    }
+    return {};
   }
 }
 

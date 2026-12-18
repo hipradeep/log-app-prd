@@ -55,6 +55,7 @@ class BudgetService {
       {'key': 'monthlySalary', 'value': salary.toString()},
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    DatabaseService.instance.notifyDataChanged('budget_settings');
   }
 
   // ─── Budgets ──────────────────────────────────────────────────────────────
@@ -66,6 +67,17 @@ class BudgetService {
     final db = await (await _db).database;
     final rows = await db.query('budgets');
     return rows.map((r) => Budget.fromMap(r['id'] as String, r)).toList();
+  }
+
+  Future<List<Budget>> getAllBudgetsOnce() => _getAllBudgets();
+
+  Future<Budget?> getActiveBudgetOnce() async {
+    final budgets = await _getAllBudgets();
+    if (budgets.isEmpty) return null;
+    for (final budget in budgets) {
+      if (budget.isActive) return budget;
+    }
+    return budgets.first;
   }
 
   Future<void> createBudget(
@@ -108,6 +120,7 @@ class BudgetService {
     if (isActive) {
       await _deactivateOtherBudgets(db, id);
     }
+    DatabaseService.instance.notifyDataChanged('budgets');
   }
 
   Future<void> updateBudget(
@@ -146,6 +159,7 @@ class BudgetService {
     if (isActive == true) {
       await _deactivateOtherBudgets(db, budgetId);
     }
+    DatabaseService.instance.notifyDataChanged('budgets');
   }
 
   Future<void> toggleBudget(String budgetId, bool isActive) async {
@@ -154,12 +168,14 @@ class BudgetService {
     if (isActive) {
       await _deactivateOtherBudgets(db, budgetId);
     }
+    DatabaseService.instance.notifyDataChanged('budgets');
   }
 
   Future<void> deleteBudget(String budgetId) async {
     final db = await (await _db).database;
     // Cascade deletes transactions via FK constraint
     await db.delete('budgets', where: 'id = ?', whereArgs: [budgetId]);
+    DatabaseService.instance.notifyDataChanged('budgets');
   }
 
   // ─── Transactions ─────────────────────────────────────────────────────────
@@ -200,16 +216,27 @@ class BudgetService {
     final map = tx.toMap();
     map['createdAt'] = now.millisecondsSinceEpoch;
     await db.insert('transactions', map);
+    DatabaseService.instance.notifyDataChanged('transactions');
+  }
+
+  Future<void> addTransactionRecord(Transaction transaction) async {
+    final db = await (await _db).database;
+    final map = transaction.toMap();
+    map['createdAt'] = DateTime.now().millisecondsSinceEpoch;
+    await db.insert('transactions', map);
+    DatabaseService.instance.notifyDataChanged('transactions');
   }
 
   Future<void> deleteTransaction(String transactionId) async {
     final db = await (await _db).database;
     await db.delete('transactions', where: 'id = ?', whereArgs: [transactionId]);
+    DatabaseService.instance.notifyDataChanged('transactions');
   }
 
   Future<void> updateTransaction(Transaction updated) async {
     final db = await (await _db).database;
     await db.update('transactions', updated.toMap(), where: 'id = ?', whereArgs: [updated.id]);
+    DatabaseService.instance.notifyDataChanged('transactions');
   }
 
   Future<void> moveTransaction({
@@ -223,6 +250,7 @@ class BudgetService {
       where: 'id = ?',
       whereArgs: [transaction.id],
     );
+    DatabaseService.instance.notifyDataChanged('transactions');
   }
 
   // ─── Private helpers ──────────────────────────────────────────────────────

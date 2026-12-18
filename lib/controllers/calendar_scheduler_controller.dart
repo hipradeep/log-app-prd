@@ -16,7 +16,7 @@ class TimelineEvent {
   final DateTime startTime;
   final DateTime endTime;
   final bool isCompleted;
-  final String trackingType; // 'single', 'multiple', 'milestone'
+  final String trackingType; // 'single', 'multiple'
   final String? category;
   final String activityId;
   final String? taskId;
@@ -213,26 +213,6 @@ class CalendarSchedulerController extends ChangeNotifier {
               taskId: todayTaskDoc?.id,
               subTaskId: subtask.id,
               isSubTask: true,
-            ));
-          }
-        }
-      } else if (activity.trackingType == 'milestone') {
-        final milestoneTasks = _tasks.where(
-            (t) => t.activityId == activity.id && AppDateUtils.isSameDay(t.timestamp, date));
-        for (var task in milestoneTasks) {
-          if (task.scheduledTime != null) {
-            final parsed = TimeParser.parseTimeRange(task.scheduledTime!);
-            computedEvents.add(TimelineEvent(
-              id: 'milestone-${task.id}',
-              title: task.taskName,
-              description: activity.name,
-              startTime: DateTime(date.year, date.month, date.day, parsed.start.hour, parsed.start.minute),
-              endTime: DateTime(date.year, date.month, date.day, parsed.end.hour, parsed.end.minute),
-              isCompleted: task.checked,
-              trackingType: 'milestone',
-              category: activity.category,
-              activityId: activity.id,
-              taskId: task.id,
             ));
           }
         }
@@ -444,10 +424,6 @@ class CalendarSchedulerController extends ChangeNotifier {
         final allChecked = updatedSubTasks.isNotEmpty && updatedSubTasks.every((st) => st.checked);
         final updatedTask = taskDoc.copyWith(subTasks: updatedSubTasks, checked: allChecked);
         await _activityService.updateTask(updatedTask);
-      } else if (event.trackingType == 'milestone') {
-        if (event.taskId != null && event.taskId!.isNotEmpty) {
-          await _activityService.toggleTask(event.taskId!, !event.isCompleted);
-        }
       }
     } catch (e) {
       debugPrint("Error toggling timeline event completion: $e");

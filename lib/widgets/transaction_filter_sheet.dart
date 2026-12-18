@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import '../theme/app_theme.dart';
-import 'app_spacers.dart';
-import 'app_action_buttons.dart';
+import 'package:log/core/core_ui.dart';
 
 class TransactionFilterSheet extends StatefulWidget {
   final DateTime? initialStartDate;
@@ -119,9 +117,10 @@ class _TransactionFilterSheetState extends State<TransactionFilterSheet> {
   }
 
   Widget _buildDatePickerTheme(BuildContext context, Widget? child) {
+    final theme = Theme.of(context);
     return Theme(
-      data: ThemeData.dark().copyWith(
-        colorScheme: ColorScheme.dark(
+      data: theme.copyWith(
+        colorScheme: theme.colorScheme.copyWith(
           primary: AppTheme.primaryColor,
           onPrimary: AppTheme.selectedChipTextColor(context),
           surface: AppTheme.surface(context),
@@ -277,7 +276,6 @@ class _TransactionFilterSheetState extends State<TransactionFilterSheet> {
 
   @override
   Widget build(BuildContext context) {
-    Theme.of(context);
     return Container(
       decoration: BoxDecoration(
         color: AppTheme.background(context),

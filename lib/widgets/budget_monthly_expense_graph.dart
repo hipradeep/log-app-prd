@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import '../models/budget.dart';
-import '../theme/app_theme.dart';
-import 'app_spacers.dart';
+import 'package:log/core/core_ui.dart';
 
 class BudgetMonthlyExpenseGraph extends StatefulWidget {
   final Budget budget;
@@ -20,7 +20,47 @@ class BudgetMonthlyExpenseGraph extends StatefulWidget {
 }
 
 class _BudgetMonthlyExpenseGraphState extends State<BudgetMonthlyExpenseGraph> {
+  static final DateFormat _monthYearFormat = DateFormat('MMM yyyy');
   DateTime? _selectedDate;
+  int? _selectedMonthIndex;
+
+  @override
+  void didUpdateWidget(covariant BudgetMonthlyExpenseGraph oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.budget.id != widget.budget.id ||
+        oldWidget.budget.startDate != widget.budget.startDate ||
+        oldWidget.budget.endDate != widget.budget.endDate) {
+      _selectedMonthIndex = null;
+      _selectedDate = null;
+    }
+  }
+
+  List<DateTime> _getBudgetMonths(List<Transaction> budgetTx) {
+    final Set<DateTime> months = {};
+    final start = widget.budget.startDate;
+    final end = widget.budget.endDate;
+
+    if (start != null && end != null) {
+      var cursor = DateTime(start.year, start.month);
+      final endMonth = DateTime(end.year, end.month);
+      while (!cursor.isAfter(endMonth)) {
+        months.add(cursor);
+        cursor = DateTime(cursor.year, cursor.month + 1);
+      }
+    }
+
+    for (final tx in budgetTx) {
+      months.add(DateTime(tx.expenseDate.year, tx.expenseDate.month));
+    }
+
+    if (months.isEmpty) {
+      final now = DateTime.now();
+      months.add(DateTime(now.year, now.month));
+    }
+
+    final sorted = months.toList()..sort();
+    return sorted;
+  }
 
   String _formatAmountCompact(double amount) {
     if (amount <= 0) return '';
@@ -72,12 +112,20 @@ class _BudgetMonthlyExpenseGraphState extends State<BudgetMonthlyExpenseGraph> {
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    
+
     final budgetTx = widget.transactions.where((t) => t.budgetId == widget.budget.id && t.amount > 0).toList();
+    final months = _getBudgetMonths(budgetTx);
+
+    int activeIndex = _selectedMonthIndex ?? -1;
+    if (activeIndex < 0 || activeIndex >= months.length) {
+      final currentMonthIdx = months.indexWhere((m) => m.year == now.year && m.month == now.month);
+      activeIndex = currentMonthIdx != -1 ? currentMonthIdx : months.length - 1;
+    }
+    final displayMonth = months[activeIndex];
 
     final Map<int, double> dailySums = {};
     for (final tx in budgetTx) {
-      if (tx.expenseDate.year == now.year && tx.expenseDate.month == now.month) {
+      if (tx.expenseDate.year == displayMonth.year && tx.expenseDate.month == displayMonth.month) {
         dailySums[tx.expenseDate.day] = (dailySums[tx.expenseDate.day] ?? 0.0) + tx.amount;
       }
     }
@@ -88,9 +136,9 @@ class _BudgetMonthlyExpenseGraphState extends State<BudgetMonthlyExpenseGraph> {
     }
 
     final double totalExpenses = dailySums.values.fold(0.0, (sum, amt) => sum + amt);
-    final lastDayOfMonth = DateTime(now.year, now.month + 1, 0).day;
+    final lastDayOfMonth = DateTime(displayMonth.year, displayMonth.month + 1, 0).day;
 
-    final gridDates = _generateMonthGridDates(now);
+    final gridDates = _generateMonthGridDates(displayMonth);
     const weekdays = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
     final List<Widget> gridRows = [];
@@ -217,8 +265,26 @@ class _BudgetMonthlyExpenseGraphState extends State<BudgetMonthlyExpenseGraph> {
       }
     }
 
+    final hasMultipleMonths = months.length > 1;
+
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
+      onHorizontalDragEnd: hasMultipleMonths
+          ? (details) {
+              final velocity = details.primaryVelocity ?? 0;
+              if (velocity < -200 && activeIndex < months.length - 1) {
+                setState(() {
+                  _selectedMonthIndex = activeIndex + 1;
+                  _selectedDate = null;
+                });
+              } else if (velocity > 200 && activeIndex > 0) {
+                setState(() {
+                  _selectedMonthIndex = activeIndex - 1;
+                  _selectedDate = null;
+                });
+              }
+            }
+          : null,
       onTap: () {
         setState(() {
           _selectedDate = null;
@@ -227,6 +293,60 @@ class _BudgetMonthlyExpenseGraphState extends State<BudgetMonthlyExpenseGraph> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Row(
+            mainAxisAlignment: hasMultipleMonths
+                ? MainAxisAlignment.spaceBetween
+                : MainAxisAlignment.center,
+            children: [
+              if (hasMultipleMonths)
+                IconButton(
+                  onPressed: activeIndex > 0
+                      ? () => setState(() {
+                            _selectedMonthIndex = activeIndex - 1;
+                            _selectedDate = null;
+                          })
+                      : null,
+                  icon: Icon(
+                    Icons.chevron_left_rounded,
+                    size: 20,
+                    color: activeIndex > 0
+                        ? AppTheme.textPrimaryColor(context)
+                        : AppTheme.textSecondaryColor(context).withValues(alpha: 0.3),
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                ),
+              Text(
+                _monthYearFormat.format(displayMonth),
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.textPrimaryColor(context),
+                  fontSize: 13,
+                ),
+              ),
+              if (hasMultipleMonths)
+                IconButton(
+                  onPressed: activeIndex < months.length - 1
+                      ? () => setState(() {
+                            _selectedMonthIndex = activeIndex + 1;
+                            _selectedDate = null;
+                          })
+                      : null,
+                  icon: Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: activeIndex < months.length - 1
+                        ? AppTheme.textPrimaryColor(context)
+                        : AppTheme.textSecondaryColor(context).withValues(alpha: 0.3),
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                ),
+            ],
+          ),
+          const VGapSm(),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -266,13 +386,13 @@ class _BudgetMonthlyExpenseGraphState extends State<BudgetMonthlyExpenseGraph> {
               );
             }).toList(),
           ),
-        const VGapSm(),
-        // Calendar Grid
-        ...gridRows,
-      ],
-    ),
-  );
-}
+          const VGapSm(),
+          // Calendar Grid
+          ...gridRows,
+        ],
+      ),
+    );
+  }
 }
 
 class _AmountTooltip extends StatelessWidget {

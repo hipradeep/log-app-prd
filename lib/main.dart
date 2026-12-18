@@ -7,6 +7,7 @@ import 'theme/app_theme.dart';
 import 'screens/splash_screen.dart';
 import 'widgets/app_provider.dart';
 import 'controllers/theme_controller.dart';
+import 'controllers/cloud_backup_controller.dart';
 
 import 'services/notification_service.dart';
 import 'services/activity_notification_sync.dart';
@@ -65,6 +66,13 @@ void _initBackgroundServices() {
       ActivityNotificationSync.init();
     } catch (e) {
       debugPrint("Failed to init ActivityNotificationSync: $e");
+    }
+
+    // Initialize CloudBackupController for silent Google Sign-In and debounced Drive auto-backup
+    try {
+      getIt<CloudBackupController>();
+    } catch (e) {
+      debugPrint("Failed to init CloudBackupController: $e");
     }
 
 

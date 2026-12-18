@@ -301,7 +301,7 @@ class AppTheme {
 
   // Checkbox Sizes
   static const double taskCheckboxSize = 24.0;
-  static const double subtaskCheckboxSize = 18.0;
+  static const double subtaskCheckboxSize = 20.0;
 
   // Common Gradients
   static LinearGradient get backgroundGradient => LinearGradient(
@@ -378,12 +378,23 @@ class AppTheme {
     color: isDark ? textMuted : lightTextMuted,
   );
 
+  static const PageTransitionsTheme _pageTransitionsTheme = PageTransitionsTheme(
+    builders: {
+      TargetPlatform.android: ZoomPageTransitionsBuilder(),
+      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.windows: ZoomPageTransitionsBuilder(),
+      TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.linux: ZoomPageTransitionsBuilder(),
+    },
+  );
+
   static ThemeData get darkTheme {
     return ThemeData(
       brightness: Brightness.dark,
       primaryColor: primaryColor,
       scaffoldBackgroundColor: backgroundColor,
       cardColor: surfaceColor,
+      pageTransitionsTheme: _pageTransitionsTheme,
       checkboxTheme: CheckboxThemeData(
         side: const BorderSide(color: textMuted, width: 1.5),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
@@ -435,6 +446,7 @@ class AppTheme {
       primaryColor: primaryColor,
       scaffoldBackgroundColor: lightBackgroundColor,
       cardColor: lightSurfaceColor,
+      pageTransitionsTheme: _pageTransitionsTheme,
       dividerColor: lightBorderColor,
       iconTheme: const IconThemeData(color: lightTextPrimary),
       checkboxTheme: CheckboxThemeData(

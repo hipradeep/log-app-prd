@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/budget.dart';
-import '../theme/app_theme.dart';
-import 'app_spacers.dart';
+import 'package:log/core/core_ui.dart';
 
 class BudgetDailyExpenseGraph extends StatelessWidget {
   final int daysWindow;

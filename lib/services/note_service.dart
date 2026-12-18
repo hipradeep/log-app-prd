@@ -66,6 +66,22 @@ class NoteService {
     return id;
   }
 
+  Future<String> addEntry(
+    String title,
+    String content,
+    String mood,
+    List<String> tags, {
+    bool isPinned = false,
+  }) {
+    return createEntry(
+      title,
+      content,
+      mood,
+      tags,
+      isPinned: isPinned,
+    );
+  }
+
   Future<void> updateEntry(
     String id,
     String title,

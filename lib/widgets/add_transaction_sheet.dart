@@ -1,15 +1,10 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import '../theme/app_theme.dart';
+import 'package:log/core/core_ui.dart';
+import 'package:log/core/core_services.dart';
 import '../models/budget.dart';
 import '../services/budget_service.dart';
-import '../services/cache_service.dart';
-import 'app_spacers.dart';
-import 'app_title_input.dart';
-import 'app_title_dropdown.dart';
-import 'app_binary_toggle.dart';
-import 'app_action_buttons.dart';
 
 /// Tag definition for expense categories
 class _ExpenseTag {
@@ -20,7 +15,7 @@ class _ExpenseTag {
   const _ExpenseTag(this.label, this.icon, this.color);
 }
 
-IconData getIconDataByName(String name) {
+IconData _getIconDataByName(String name) {
   switch (name) {
     case 'flight_rounded': return Icons.flight_rounded;
     case 'fastfood_rounded': return Icons.fastfood_rounded;
@@ -116,9 +111,59 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
       _selectedPaymentMethod = 'PNB';
     }
 
-    _loadExpenseTags();
-    _loadPaymentMethods();
-    _initBudgets();
+    _loadInitialData();
+  }
+
+  Future<void> _loadInitialData() async {
+    if (widget.budgets != null) {
+      _availableBudgets = _filterActiveBudgets(widget.budgets!);
+      _updateSelectedBudgetAndCategory();
+    } else if (widget.budgetId == null || widget.budgetId!.isEmpty) {
+      _isLoadingBudgets = true;
+    }
+
+    final tagsFuture = _cacheService.getExpenseCategories().catchError((_) => <Map<String, dynamic>>[]);
+    final modesFuture = _cacheService.getPaymentModes().catchError((_) => <Map<String, dynamic>>[]);
+    final budgetsFuture = (widget.budgets == null && (widget.budgetId == null || widget.budgetId!.isEmpty))
+        ? _budgetService.getBudgetsStream().first.catchError((_) => <Budget>[])
+        : Future.value(<Budget>[]);
+
+    final results = await Future.wait([tagsFuture, modesFuture, budgetsFuture]);
+    if (!mounted) return;
+
+    final rawTags = List<Map<String, dynamic>>.from(results[0] as List);
+    rawTags.sort((a, b) => (b['count'] as int? ?? 0).compareTo(a['count'] as int? ?? 0));
+    final tags = rawTags
+        .map((item) => _ExpenseTag(
+              item['label'] as String,
+              _getIconDataByName(item['icon'] as String),
+              Color(item['color'] as int),
+            ))
+        .toList();
+
+    final rawModes = List<Map<String, dynamic>>.from(results[1] as List);
+    rawModes.sort((a, b) => (b['count'] as int? ?? 0).compareTo(a['count'] as int? ?? 0));
+    final modes = rawModes.map((item) => item['label'] as String).toList();
+
+    final fetchedBudgets = results[2] as List<Budget>;
+
+    setState(() {
+      _expenseTags = tags;
+      _isLoadingTags = false;
+      _initializeSelectedTag();
+
+      _paymentMethods = modes;
+      _isLoadingPaymentMethods = false;
+      if (widget.existingTransaction == null && modes.isNotEmpty) {
+        _selectedPaymentMethod = modes.contains('PNB') ? 'PNB' : modes.first;
+      }
+
+      if (widget.budgets == null && (widget.budgetId == null || widget.budgetId!.isEmpty)) {
+        _availableBudgets = _filterActiveBudgets(fetchedBudgets);
+        _isLoadingBudgets = false;
+        _updateSelectedBudgetAndCategory();
+      }
+    });
   }
 
   void _loadPaymentMethods() async {
@@ -144,10 +189,17 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
     }
   }
 
+  List<Budget> _filterActiveBudgets(List<Budget> list) {
+    if (widget.existingTransaction != null) {
+      return list;
+    }
+    return list.where((b) => b.isActive && !b.isPeriodOver).toList();
+  }
+
   void _initBudgets() async {
     if (widget.budgets != null) {
       setState(() {
-        _availableBudgets = widget.budgets!;
+        _availableBudgets = _filterActiveBudgets(widget.budgets!);
         _updateSelectedBudgetAndCategory();
       });
     } else if (widget.budgetId == null || widget.budgetId!.isEmpty) {
@@ -158,7 +210,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
         final budgetsList = await _budgetService.getBudgetsStream().first;
         if (mounted) {
           setState(() {
-            _availableBudgets = budgetsList;
+            _availableBudgets = _filterActiveBudgets(budgetsList);
             _isLoadingBudgets = false;
             _updateSelectedBudgetAndCategory();
           });
@@ -175,14 +227,18 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
 
   void _updateSelectedBudgetAndCategory() {
     if (_availableBudgets.isNotEmpty) {
-      if (_selectedBudgetId.isEmpty) {
-        final active = _availableBudgets.firstWhere((b) => b.isActive, orElse: () => _availableBudgets.first);
+      final hasMatch = _availableBudgets.any((b) => b.id == _selectedBudgetId);
+      if (_selectedBudgetId.isEmpty || !hasMatch) {
+        final active = _availableBudgets.first;
         _selectedBudgetId = active.id;
         _selectedCategoryName = active.categoryName;
       } else {
-        final matching = _availableBudgets.firstWhere((b) => b.id == _selectedBudgetId, orElse: () => _availableBudgets.first);
+        final matching = _availableBudgets.firstWhere((b) => b.id == _selectedBudgetId);
         _selectedCategoryName = matching.categoryName;
       }
+    } else if (widget.existingTransaction == null) {
+      _selectedBudgetId = '';
+      _selectedCategoryName = null;
     }
   }
 
@@ -194,7 +250,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
     final tags = list.map((item) {
       return _ExpenseTag(
         item['label'] as String,
-        getIconDataByName(item['icon'] as String),
+        _getIconDataByName(item['icon'] as String),
         Color(item['color'] as int),
       );
     }).toList();
@@ -244,6 +300,21 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
         const SnackBar(
           content: Text('Please select or create a budget category first'),
           backgroundColor: AppTheme.errorColor,
+        ),
+      );
+      return;
+    }
+
+    final selectedBudget = _availableBudgets.where((b) => b.id == _selectedBudgetId).firstOrNull;
+    if (selectedBudget != null && (selectedBudget.isPeriodOver || !selectedBudget.isActive)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            !selectedBudget.isActive
+                ? 'This budget is completed. Please switch to or create an active budget.'
+                : 'This budget period is over. Please switch to or create a new budget.',
+          ),
+          backgroundColor: AppTheme.warningColor,
         ),
       );
       return;
@@ -422,7 +493,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                         ? 'Edit Transaction'
                         : 'Validate Auto-Transaction')
                     : 'Log Expense',
-                style: AppTheme.headingMedium.copyWith(fontSize: 24),
+                style: AppTheme.headingMedium.copyWith(fontSize: 20),
               ),
               const SizedBox(height: 4),
               if (_isLoadingBudgets)
@@ -432,21 +503,80 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                   child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primaryColor),
                 )
               else if (_availableBudgets.isNotEmpty)
-                AppTitleDropdown<String>(
-                  value: _selectedBudgetId,
-                  items: _availableBudgets.map((b) {
-                    return DropdownMenuItem<String>(
-                      value: b.id,
-                      child: Text(
-                        b.name,
-                        style: AppTheme.bodyMedium.copyWith(
-                          color: AppTheme.textPrimaryColor(context),
-                          fontSize: 13,
-                        ),
+                Container(
+                  height: 34,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryColor.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: AppTheme.primaryColor.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      value: _selectedBudgetId,
+                      isDense: true,
+                      borderRadius: BorderRadius.circular(14),
+                      dropdownColor: AppTheme.surface(context),
+                      icon: Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        color: AppTheme.primaryColor,
+                        size: 18,
                       ),
-                    );
-                  }).toList(),
-                  onChanged: _handleBudgetChanged,
+                      selectedItemBuilder: (context) => _availableBudgets.map((b) {
+                        return Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.account_balance_wallet_outlined,
+                              size: 14,
+                              color: AppTheme.primaryColor,
+                            ),
+                            const HGapXs(),
+                            Text(
+                              b.name,
+                              style: AppTheme.bodyMedium.copyWith(
+                                color: AppTheme.primaryColor,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        );
+                      }).toList(),
+                      items: _availableBudgets.map((b) {
+                        final isSelected = b.id == _selectedBudgetId;
+                        return DropdownMenuItem<String>(
+                          value: b.id,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                isSelected ? Icons.check_circle_rounded : Icons.circle_outlined,
+                                size: 15,
+                                color: isSelected
+                                    ? AppTheme.primaryColor
+                                    : AppTheme.textSecondaryColor(context),
+                              ),
+                              const HGapSm(),
+                              Text(
+                                b.name,
+                                style: AppTheme.bodyMedium.copyWith(
+                                  color: isSelected
+                                      ? AppTheme.primaryColor
+                                      : AppTheme.textPrimaryColor(context),
+                                  fontSize: 13,
+                                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }).toList(),
+                      onChanged: _handleBudgetChanged,
+                    ),
+                  ),
                 )
               else
                 Text(
@@ -604,7 +734,6 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
 
   @override
   Widget build(BuildContext context) {
-    Theme.of(context);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: DraggableScrollableSheet(
@@ -614,7 +743,6 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
         maxChildSize: 0.9,
         expand: false,
         builder: (context, scrollController) {
-          Theme.of(context);
           return Container(
             decoration: BoxDecoration(
               color: AppTheme.background(context).withValues(alpha: 0.95),
@@ -623,18 +751,16 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
               boxShadow: [
                 BoxShadow(
                   color: AppTheme.shadowColor(context),
-                  blurRadius: 40,
-                  offset: const Offset(0, -10),
+                  blurRadius: 16,
+                  offset: const Offset(0, -4),
                 ),
               ],
             ),
             child: ClipRRect(
               borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
-                child: Column(
+              child: Column(
                   children: [
-                    const VGapMd(),
+                    const VGapSm(),
                     Container(
                       width: 40,
                       height: 4,
@@ -643,27 +769,28 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
-                    const VGapLg(),
+                    const VGapSm(),
                     Expanded(
                       child: ListView(
                         controller: scrollController,
                         physics: const BouncingScrollPhysics(),
-                        padding: const EdgeInsets.symmetric(horizontal: 28),
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
                         children: [
                           _buildHeader(),
                           if (widget.existingTransaction?.rawBody != null) ...[
-                            const VGapMd(),
+                            const VGapSm(),
                             _RawBodyCard(rawText: widget.existingTransaction!.rawBody!),
                           ],
-                          const VGapLg(),
+                          const VGapMd(),
                           Text(
                             'Select Date',
-                            style: AppTheme.headingSmall.copyWith(
+                            style: AppTheme.bodySmall.copyWith(
                               color: AppTheme.textSecondaryColor(context),
-                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
                             ),
                           ),
-                          const VGapMd(),
+                          const VGapSm(),
                           _DateSelector(
                             initialDate: _selectedDate,
                             onDateChanged: _onDateChanged,
@@ -680,7 +807,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                           if (_isLoadingTags)
                             Center(
                               child: Padding(
-                                padding: EdgeInsets.all(16.0),
+                                padding: const EdgeInsets.all(16.0),
                                 child: CircularProgressIndicator(color: AppTheme.primaryColor),
                               ),
                             )
@@ -704,7 +831,6 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                     ),
                   ],
                 ),
-              ),
             ),
           );
         },
@@ -720,7 +846,6 @@ class _RawBodyCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Theme.of(context);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
@@ -804,7 +929,6 @@ class _TagSelectorState extends State<_TagSelector> {
 
   @override
   Widget build(BuildContext context) {
-    Theme.of(context);
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       physics: const BouncingScrollPhysics(),
@@ -940,7 +1064,6 @@ class _DateSelectorState extends State<_DateSelector> {
 
   @override
   Widget build(BuildContext context) {
-    Theme.of(context);
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final yesterday = today.subtract(const Duration(days: 1));
@@ -1096,7 +1219,6 @@ class _TimePickerButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Theme.of(context);
     final formattedTime = _timeFormatter.format(selectedDate);
 
     return GestureDetector(
@@ -1134,5 +1256,3 @@ class _TimePickerButton extends StatelessWidget {
     );
   }
 }
-
-

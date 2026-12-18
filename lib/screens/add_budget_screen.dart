@@ -1,22 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
-import '../theme/app_theme.dart';
-import '../widgets/full_screen_page.dart';
-import '../widgets/app_spacers.dart';
+import 'package:log/core/core_ui.dart';
+import 'package:log/core/core_services.dart';
 import '../models/budget.dart';
 import '../services/budget_service.dart';
-import '../widgets/app_title_input.dart';
-import '../widgets/app_text_action_button.dart';
-import '../widgets/app_popup_menu_button.dart';
-import '../services/cache_service.dart';
+import 'transaction_detail_screen.dart';
+import '../widgets/category_breakdown_sheet.dart';
+import '../widgets/transaction_filter_sheet.dart';
 
 class AddBudgetScreen extends StatefulWidget {
   final Budget? existingBudget;
+  final bool isCopy;
 
   const AddBudgetScreen({
     super.key,
     this.existingBudget,
+    this.isCopy = false,
   });
 
   @override
@@ -25,6 +25,7 @@ class AddBudgetScreen extends StatefulWidget {
 
 class _AddBudgetScreenState extends State<AddBudgetScreen> {
   static final DateFormat _rangeFormatter = DateFormat('MMMM d, yyyy');
+  static final DateFormat _txDateFormat = DateFormat('d MMM yyyy - h:mm a');
   final _formKey = GlobalKey<FormState>();
   final BudgetService _budgetService = BudgetService();
 
@@ -47,6 +48,9 @@ class _AddBudgetScreenState extends State<AddBudgetScreen> {
   late List<int> _repeatDays;
   late TimeOfDay? _scheduledTime;
   late double _alertThreshold;
+  bool _alertExpanded = false;
+  bool _repeatExpanded = false;
+  bool _reminderExpanded = false;
 
   Future<void> _loadBudgetCategories() async {
     final categories = await CacheService().getBudgetCategories();
@@ -63,7 +67,10 @@ class _AddBudgetScreenState extends State<AddBudgetScreen> {
     _loadBudgetCategories();
 
     final budget = widget.existingBudget;
-    _nameController = TextEditingController(text: budget?.name ?? '');
+    final isCopy = widget.isCopy;
+    _nameController = TextEditingController(
+      text: budget != null ? (isCopy ? '${budget.name} Copy' : budget.name) : '',
+    );
     _categoryNameController = TextEditingController(text: budget?.categoryName ?? '');
     _categoryNameController.addListener(() {
       if (mounted) setState(() {});
@@ -73,8 +80,8 @@ class _AddBudgetScreenState extends State<AddBudgetScreen> {
     );
     _descriptionController = TextEditingController(text: budget?.description ?? '');
     _selectedPeriod = budget?.period ?? 'monthly';
-    _startDate = budget?.startDate;
-    _endDate = budget?.endDate;
+    _startDate = isCopy ? null : budget?.startDate;
+    _endDate = isCopy ? null : budget?.endDate;
     _repeat = budget?.repeat ?? true;
     _repeatDays = budget != null ? List<int>.from(budget.repeatDays) : [1, 2, 3, 4, 5, 6, 7];
 
@@ -126,7 +133,7 @@ class _AddBudgetScreenState extends State<AddBudgetScreen> {
       builder: (context) => AlertDialog(
         backgroundColor: AppTheme.surfaceColor,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Delete Budget'),
+        title: const Text('Delete Budget Category'),
         content: Text('Are you sure you want to delete "${widget.existingBudget!.name}"? This will delete all logged expenses under it.'),
         actions: [
           TextButton(
@@ -184,103 +191,201 @@ class _AddBudgetScreenState extends State<AddBudgetScreen> {
     if (limit <= 0) return;
 
     final timeStr = _scheduledTime != null ? _formatTimeOfDay(_scheduledTime!) : null;
-    final isEditing = widget.existingBudget != null;
+    final isEditing = widget.existingBudget != null && !widget.isCopy;
+
+    final start = _startDate ?? (
+      _selectedPeriod == 'weekly'
+          ? () {
+              final now = DateTime.now();
+              final monday = now.subtract(Duration(days: now.weekday - 1));
+              return DateTime(monday.year, monday.month, monday.day);
+            }()
+          : () {
+              final now = DateTime.now();
+              return DateTime(now.year, now.month, 1);
+            }()
+    );
+
+    final end = _endDate ?? (
+      _selectedPeriod == 'weekly'
+          ? () {
+              final now = DateTime.now();
+              final monday = now.subtract(Duration(days: now.weekday - 1));
+              final sunday = monday.add(const Duration(days: 6));
+              return DateTime(sunday.year, sunday.month, sunday.day, 23, 59, 59);
+            }()
+          : () {
+              final now = DateTime.now();
+              final lastDay = DateTime(now.year, now.month + 1, 0);
+              return DateTime(lastDay.year, lastDay.month, lastDay.day, 23, 59, 59);
+            }()
+    );
 
     if (isEditing) {
-      await _budgetService.updateBudget(
-        widget.existingBudget!.id,
-        name: _nameController.text.trim(),
-        categoryName: _categoryNameController.text.trim(),
-        limit: limit,
-        period: _selectedPeriod,
-        description: _descriptionController.text.trim(),
-        startDate: _startDate,
-        endDate: _endDate,
-        repeatDays: _repeatDays,
-        scheduledTime: timeStr,
-        repeat: _repeat,
-        alertThreshold: _alertThreshold,
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Budget updated successfully.'),
-            backgroundColor: AppTheme.successColor,
-          ),
+      try {
+        await _budgetService.updateBudget(
+          widget.existingBudget!.id,
+          name: _nameController.text.trim(),
+          categoryName: _categoryNameController.text.trim(),
+          limit: limit,
+          period: _selectedPeriod,
+          description: _descriptionController.text.trim(),
+          startDate: start,
+          endDate: end,
+          repeatDays: _repeatDays,
+          scheduledTime: timeStr,
+          repeat: _repeat,
+          alertThreshold: _alertThreshold,
         );
-        Navigator.pop(context);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Budget updated successfully.'),
+              backgroundColor: AppTheme.successColor,
+            ),
+          );
+          Navigator.pop(context);
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Failed to update budget: $e'),
+              backgroundColor: AppTheme.errorColor,
+            ),
+          );
+        }
       }
     } else {
       final name = _nameController.text.trim();
       final categoryName = _categoryNameController.text.trim();
-      if (name.isEmpty || categoryName.isEmpty) return;
+      if (name.isEmpty || categoryName.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Please enter both budget name and category.'),
+              backgroundColor: AppTheme.errorColor,
+            ),
+          );
+        }
+        return;
+      }
 
-      await _budgetService.createBudget(
-        name,
-        categoryName,
-        limit,
-        _selectedPeriod,
-        description: _descriptionController.text.trim(),
-        startDate: _startDate,
-        endDate: _endDate,
-        repeatDays: _repeatDays,
-        scheduledTime: timeStr,
-        repeat: _repeat,
-        alertThreshold: _alertThreshold,
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Budget created successfully.'),
-            backgroundColor: AppTheme.successColor,
-          ),
+      try {
+        await _budgetService.createBudget(
+          name,
+          categoryName,
+          limit,
+          _selectedPeriod,
+          description: _descriptionController.text.trim(),
+          startDate: start,
+          endDate: end,
+          repeatDays: _repeatDays,
+          scheduledTime: timeStr,
+          repeat: _repeat,
+          alertThreshold: _alertThreshold,
         );
-        Navigator.pop(context);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(widget.isCopy ? 'Budget copied successfully.' : 'Budget created successfully.'),
+              backgroundColor: AppTheme.successColor,
+            ),
+          );
+          Navigator.pop(context);
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Failed to create budget: $e'),
+              backgroundColor: AppTheme.errorColor,
+            ),
+          );
+        }
       }
     }
   }
 
-  Widget _buildSectionCard({required String title, required List<Widget> children}) {
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.surface(context).withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(AppTheme.defaultBorderRadius),
-        border: Border.all(
-          color: AppTheme.borderColor(context),
-          width: 1,
+  void _openBudgetTransactionsScreen() {
+    final budget = widget.existingBudget;
+    if (budget == null) return;
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _BudgetTransactionsScreen(
+          budget: budget,
+          budgetService: _budgetService,
+          dateFormat: _txDateFormat,
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title.toUpperCase(),
-            style: AppTheme.bodySmall.copyWith(
-              color: AppTheme.primaryAccentColor(context),
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.0,
-            ),
-          ),
-          const VGapSm(),
-          ...children,
-        ],
       ),
     );
   }
 
-  Widget _buildSectionLabel(String label) {
+  TextStyle _underlineTextStyle(BuildContext context, {bool isReadOnly = false}) {
+    return GoogleFonts.outfit(
+      color: AppTheme.categoryTextColor(context, isEditing: isReadOnly),
+      fontSize: 20,
+      fontWeight: FontWeight.w600,
+    );
+  }
+
+  InputDecoration _underlineDecoration(
+    BuildContext context, {
+    String? hintText,
+    String? prefixText,
+  }) {
+    return InputDecoration(
+      hintText: hintText,
+      hintStyle: GoogleFonts.outfit(
+        color: AppTheme.hintColor(context),
+        fontSize: 20,
+        fontWeight: FontWeight.w500,
+      ),
+      prefixText: prefixText,
+      prefixStyle: GoogleFonts.outfit(
+        color: AppTheme.primaryColor,
+        fontSize: 20,
+        fontWeight: FontWeight.w600,
+      ),
+      contentPadding: const EdgeInsets.symmetric(vertical: 12),
+      filled: false,
+      border: UnderlineInputBorder(
+        borderSide: BorderSide(color: AppTheme.inputBorderColor(context), width: 1.5),
+      ),
+      enabledBorder: UnderlineInputBorder(
+        borderSide: BorderSide(color: AppTheme.inputBorderColor(context), width: 1.5),
+      ),
+      focusedBorder: UnderlineInputBorder(
+        borderSide: BorderSide(color: AppTheme.primaryColor, width: 2),
+      ),
+    );
+  }
+
+  Widget _buildSectionLabel(String label, {IconData? icon}) {
     return Align(
       alignment: Alignment.centerLeft,
-      child: Text(
-        label,
-        style: AppTheme.bodySmall.copyWith(
-          color: AppTheme.textSecondary,
-          fontWeight: FontWeight.bold,
-          letterSpacing: 1.0,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(
+              icon,
+              color: AppTheme.primaryAccentColor(context),
+              size: 16,
+            ),
+            const HGapSm(),
+          ],
+          Text(
+            label,
+            style: AppTheme.bodySmall.copyWith(
+              color: AppTheme.primaryAccentColor(context),
+              fontWeight: FontWeight.bold,
+              letterSpacing: 0.5,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -322,12 +427,21 @@ class _AddBudgetScreenState extends State<AddBudgetScreen> {
   }
 
   Widget _buildPeriodChips() {
-    return Row(
-      children: [
-        _buildPeriodChip('Weekly', 'weekly', Icons.calendar_view_week_rounded),
-        const HGapSm(),
-        _buildPeriodChip('Monthly', 'monthly', Icons.calendar_month_rounded),
-      ],
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppTheme.subtleFillColor(context),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: AppTheme.borderColor(context).withValues(alpha: 0.5),
+        ),
+      ),
+      child: Row(
+        children: [
+          _buildPeriodChip('Weekly', 'weekly', Icons.calendar_view_week_rounded),
+          _buildPeriodChip('Monthly', 'monthly', Icons.calendar_month_rounded),
+        ],
+      ),
     );
   }
 
@@ -335,39 +449,36 @@ class _AddBudgetScreenState extends State<AddBudgetScreen> {
     final isSelected = _selectedPeriod == value;
     return Expanded(
       child: GestureDetector(
-        onTap: () => setState(() => _selectedPeriod = value),
+        onTap: () => setState(() {
+          _selectedPeriod = value;
+          _startDate = null;
+          _endDate = null;
+        }),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
-            color: isSelected
-                ? AppTheme.primaryColor.withValues(alpha: 0.12)
-                : AppTheme.surface(context).withValues(alpha: 0.2),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isSelected
-                  ? AppTheme.primaryColor.withValues(alpha: 0.6)
-                  : AppTheme.borderColor(context),
-              width: 1.5,
-            ),
+            color: isSelected ? AppTheme.primaryColor : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
           ),
-          child: Column(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
                 icon,
-                size: 20,
+                size: 16,
                 color: isSelected
-                    ? AppTheme.primaryAccentColor(context)
+                    ? Colors.white
                     : AppTheme.textSecondaryColor(context),
               ),
-              const SizedBox(height: 4),
+              const HGapXs(),
               Text(
                 label,
                 style: TextStyle(
                   color: isSelected
-                      ? AppTheme.textPrimaryColor(context)
+                      ? Colors.white
                       : AppTheme.textSecondaryColor(context),
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                   fontSize: 13,
                 ),
               ),
@@ -379,6 +490,9 @@ class _AddBudgetScreenState extends State<AddBudgetScreen> {
   }
 
   String _calculateDateRange(String period) {
+    if (_startDate != null && _endDate != null) {
+      return '${_rangeFormatter.format(_startDate!)} - ${_rangeFormatter.format(_endDate!)}';
+    }
     final now = DateTime.now();
     if (period == 'weekly') {
       final monday = now.subtract(Duration(days: now.weekday - 1));
@@ -397,75 +511,102 @@ class _AddBudgetScreenState extends State<AddBudgetScreen> {
     if (rangeText.isEmpty) return const SizedBox.shrink();
 
     return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: AppTheme.primaryColor.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: AppTheme.primaryColor.withValues(alpha: 0.2),
-            width: 1,
-          ),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              Icons.date_range_rounded,
-              color: AppTheme.primaryAccentColor(context),
-              size: 20,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'CURRENT CYCLE RANGE',
-                    style: TextStyle(
-                      color: AppTheme.primaryAccentColor(context),
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.5,
-                    ),
+      padding: const EdgeInsets.only(top: 4),
+      child: InkWell(
+        onTap: () async {
+          final now = DateTime.now();
+          final initialRange = _startDate != null && _endDate != null
+              ? DateTimeRange(start: _startDate!, end: _endDate!)
+              : null;
+          final picked = await showDateRangePicker(
+            context: context,
+            initialDateRange: initialRange,
+            firstDate: now.subtract(const Duration(days: 365 * 2)),
+            lastDate: now.add(const Duration(days: 365 * 2)),
+            builder: (context, child) {
+              final theme = Theme.of(context);
+              return Theme(
+                data: theme.copyWith(
+                  colorScheme: theme.colorScheme.copyWith(
+                    primary: AppTheme.primaryColor,
+                    surface: AppTheme.surface(context),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    rangeText,
-                    style: TextStyle(
-                      color: AppTheme.textPrimaryColor(context),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
+                ),
+                child: child!,
+              );
+            },
+          );
+          if (picked != null) {
+            setState(() {
+              _startDate = picked.start;
+              _endDate = picked.end;
+            });
+          }
+        },
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            children: [
+              Icon(
+                Icons.calendar_today_rounded,
+                color: _startDate != null
+                    ? AppTheme.primaryAccentColor(context)
+                    : AppTheme.textSecondaryColor(context),
+                size: 16,
               ),
-            ),
-          ],
+              const HGapMd(),
+              Expanded(
+                child: Text(
+                  rangeText,
+                  style: TextStyle(
+                    color: AppTheme.textPrimaryColor(context),
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              Icon(
+                Icons.edit_outlined,
+                size: 16,
+                color: AppTheme.textSecondaryColor(context),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-
   @override
   Widget build(BuildContext context) {
-    Theme.of(context);
-    final isEditing = widget.existingBudget != null;
+    final isEditing = widget.existingBudget != null && !widget.isCopy;
+    final isCompleted = isEditing && !(widget.existingBudget?.isActive ?? true);
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: FullScreenPage(
-        showScaffold: false,
+    return GestureDetector(
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: FullScreenPage(
+        showScaffold: true,
         isScrollable: true,
         title: isEditing ? 'Edit Budget' : 'New Budget',
         showBackButton: true,
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
         actions: [
-          AppTextActionButton(
-            label: 'Save',
-            onPressed: _saveBudget,
-          ),
+          if (!isCompleted)
+            AppTextActionButton(
+              label: 'Save',
+              onPressed: _saveBudget,
+            ),
           if (isEditing) ...[
+            IconButton(
+              icon: Icon(
+                Icons.receipt_long_rounded,
+                color: AppTheme.textPrimaryColor(context),
+                size: 20,
+              ),
+              tooltip: 'Transactions',
+              onPressed: _openBudgetTransactionsScreen,
+            ),
             AppPopupMenuButton(
               onSelected: (value) {
                 if (value == 'delete') {
@@ -501,7 +642,7 @@ class _AddBudgetScreenState extends State<AddBudgetScreen> {
                     child: Row(
                       children: [
                         Icon(Icons.delete_outline_rounded, color: AppTheme.errorColor, size: 20),
-                        SizedBox(width: 12),
+                        const SizedBox(width: 12),
                         Text(
                           'Delete Budget',
                           style: TextStyle(color: AppTheme.errorColor),
@@ -516,52 +657,19 @@ class _AddBudgetScreenState extends State<AddBudgetScreen> {
         ],
         children: [
           const VGapMd(),
-          Form(
+          AbsorbPointer(
+            absorbing: isCompleted,
+            child: Form(
             key: _formKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                 _buildSectionLabel('BUDGET NAME'),
+                _buildSectionLabel('BUDGET NAME', icon: Icons.edit_rounded),
                 const VGapSm(),
                 TextFormField(
                   controller: _nameController,
-                  readOnly: isEditing,
-                  style: GoogleFonts.outfit(
-                    color: AppTheme.categoryTextColor(context, isEditing: isEditing),
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  decoration: InputDecoration(
-                    hintText: 'e.g., Monthly Expenses',
-                    hintStyle: GoogleFonts.outfit(
-                      color: AppTheme.textSecondary.withValues(alpha: 0.5),
-                      fontSize: 20,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                    filled: false,
-                    border: UnderlineInputBorder(
-                      borderSide: BorderSide(color: AppTheme.borderColor(context), width: 1.5),
-                    ),
-                    enabledBorder: UnderlineInputBorder(
-                      borderSide: BorderSide(color: AppTheme.borderColor(context), width: 1.5),
-                    ),
-                    focusedBorder: UnderlineInputBorder(
-                      borderSide: BorderSide(color: AppTheme.primaryColor, width: 2),
-                    ),
-                    prefixIcon: Padding(
-                      padding: const EdgeInsets.only(right: 12),
-                      child: Icon(
-                        Icons.star_border_rounded,
-                        color: AppTheme.primaryLight,
-                        size: 28,
-                      ),
-                    ),
-                    prefixIconConstraints: const BoxConstraints(
-                      minWidth: 40,
-                      minHeight: 40,
-                    ),
-                  ),
+                  style: _underlineTextStyle(context, isReadOnly: isCompleted),
+                  decoration: _underlineDecoration(context, hintText: 'e.g., Monthly Budget'),
                   validator: (val) {
                     if (val == null || val.trim().isEmpty) {
                       return 'Please enter a budget name';
@@ -571,144 +679,39 @@ class _AddBudgetScreenState extends State<AddBudgetScreen> {
                 ),
                 const VGapLg(),
 
-                _buildSectionLabel('CATEGORY NAME'),
+                _buildSectionLabel('CATEGORY NAME', icon: Icons.category_rounded),
                 const VGapSm(),
-                if (isEditing)
-                  TextFormField(
-                    controller: _categoryNameController,
-                    readOnly: true,
-                    style: GoogleFonts.outfit(
-                      color: AppTheme.categoryTextColor(context, isEditing: true),
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    decoration: InputDecoration(
-                      contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                      filled: false,
-                      border: UnderlineInputBorder(
-                        borderSide: BorderSide(color: AppTheme.borderColor(context), width: 1.5),
-                      ),
-                      enabledBorder: UnderlineInputBorder(
-                        borderSide: BorderSide(color: AppTheme.borderColor(context), width: 1.5),
-                      ),
-                      focusedBorder: UnderlineInputBorder(
-                        borderSide: BorderSide(color: AppTheme.primaryColor, width: 2),
-                      ),
-                      prefixIcon: Padding(
-                        padding: const EdgeInsets.only(right: 12),
-                        child: Icon(
-                          Icons.label_outline_rounded,
-                          color: AppTheme.primaryLight,
-                          size: 28,
-                        ),
-                      ),
-                      prefixIconConstraints: const BoxConstraints(
-                        minWidth: 40,
-                        minHeight: 40,
-                      ),
-                    ),
-                  )
-                else
-                  TextFormField(
-                    controller: _categoryNameController,
-                    style: GoogleFonts.outfit(
-                      color: AppTheme.categoryTextColor(context, isEditing: false),
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    decoration: InputDecoration(
-                      hintText: 'Enter or select category',
-                      hintStyle: GoogleFonts.outfit(
-                        color: AppTheme.textSecondary.withValues(alpha: 0.5),
-                        fontSize: 20,
-                        fontWeight: FontWeight.w500,
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                      filled: false,
-                      border: UnderlineInputBorder(
-                        borderSide: BorderSide(color: AppTheme.borderColor(context), width: 1.5),
-                      ),
-                      enabledBorder: UnderlineInputBorder(
-                        borderSide: BorderSide(color: AppTheme.borderColor(context), width: 1.5),
-                      ),
-                      focusedBorder: UnderlineInputBorder(
-                        borderSide: BorderSide(color: AppTheme.primaryColor, width: 2),
-                      ),
-                      prefixIcon: Padding(
-                        padding: const EdgeInsets.only(right: 12),
-                        child: Icon(
-                          Icons.label_outline_rounded,
-                          color: AppTheme.primaryLight,
-                          size: 28,
-                        ),
-                      ),
-                      prefixIconConstraints: const BoxConstraints(
-                        minWidth: 40,
-                        minHeight: 40,
-                      ),
-                    ),
-                    validator: (val) {
-                      if (val == null || val.trim().isEmpty) {
-                        return 'Please enter a category';
-                      }
-                      return null;
-                    },
-                  ),
-                if (!isEditing) ...[
-                  const VGapSm(),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: _predefinedCategories
-                        .map((category) => _buildQuickCategoryChip(category))
-                        .toList(),
-                  ),
-                ],
+                TextFormField(
+                  controller: _categoryNameController,
+                  style: _underlineTextStyle(context, isReadOnly: isCompleted),
+                  decoration: _underlineDecoration(context, hintText: 'Enter or select category'),
+                  validator: (val) {
+                    if (val == null || val.trim().isEmpty) {
+                      return 'Please enter a category';
+                    }
+                    return null;
+                  },
+                ),
+                const VGapSm(),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _predefinedCategories
+                      .map((category) => _buildQuickCategoryChip(category))
+                      .toList(),
+                ),
                 const VGapLg(),
 
-                _buildSectionLabel('BUDGET LIMIT (₹)',),
+                _buildSectionLabel('BUDGET LIMIT (₹)', icon: Icons.payments_rounded),
                 const VGapSm(),
                 TextFormField(
                   controller: _limitController,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  style: GoogleFonts.outfit(
-                    color: AppTheme.textPrimaryColor(context),
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  decoration: InputDecoration(
+                  style: _underlineTextStyle(context),
+                  decoration: _underlineDecoration(
+                    context,
                     hintText: 'Enter limit (e.g. 150)',
-                    hintStyle: GoogleFonts.outfit(
-                      color: AppTheme.textSecondary.withValues(alpha: 0.5),
-                      fontSize: 20,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                    filled: false,
-                    border: UnderlineInputBorder(
-                      borderSide: BorderSide(color: AppTheme.borderColor(context), width: 1.5),
-                    ),
-                    enabledBorder: UnderlineInputBorder(
-                      borderSide: BorderSide(color: AppTheme.borderColor(context), width: 1.5),
-                    ),
-                    focusedBorder: UnderlineInputBorder(
-                      borderSide: BorderSide(color: AppTheme.primaryColor, width: 2),
-                    ),
-                    prefixIcon: Padding(
-                      padding: const EdgeInsets.only(right: 12),
-                      child: Text(
-                        '₹',
-                        style: GoogleFonts.outfit(
-                          color: AppTheme.primaryLight,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    prefixIconConstraints: const BoxConstraints(
-                      minWidth: 40,
-                      minHeight: 40,
-                    ),
+                    prefixText: '₹ ',
                   ),
                   validator: (val) {
                     if (val == null || val.trim().isEmpty) {
@@ -723,51 +726,77 @@ class _AddBudgetScreenState extends State<AddBudgetScreen> {
                 ),
                 const VGapLg(),
 
-                _buildSectionLabel('ALERT THRESHOLD'),
+                _buildSectionLabel('TRACKING PERIOD', icon: Icons.calendar_month_rounded),
                 const VGapSm(),
-                Container(
-                  padding: const EdgeInsets.only(left: 16, right: 16, top: 12, bottom: 4),
-                  decoration: BoxDecoration(
-                    color: AppTheme.warningColor.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(AppTheme.defaultBorderRadius),
-                    border: Border.all(
-                      color: AppTheme.warningColor.withValues(alpha: 0.2),
-                      width: 1,
+                _buildPeriodChips(),
+                _buildDateRangeIndicator(),
+                const VGapLg(),
+
+                _buildSectionLabel('DESCRIPTION (OPTIONAL)', icon: Icons.notes_rounded),
+                const VGapSm(),
+                TextFormField(
+                  controller: _descriptionController,
+                  maxLines: 2,
+                  minLines: 1,
+                  style: TextStyle(
+                    color: AppTheme.textPrimaryColor(context),
+                    fontSize: 14,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: 'Add a short note (optional)...',
+                    hintStyle: TextStyle(
+                      color: AppTheme.hintColor(context),
+                      fontSize: 14,
+                    ),
+                    filled: false,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                    border: UnderlineInputBorder(
+                      borderSide: BorderSide(
+                        color: AppTheme.borderColor(context).withValues(alpha: 0.55),
+                        width: 1,
+                      ),
+                    ),
+                    enabledBorder: UnderlineInputBorder(
+                      borderSide: BorderSide(
+                        color: AppTheme.borderColor(context).withValues(alpha: 0.55),
+                        width: 1,
+                      ),
+                    ),
+                    focusedBorder: UnderlineInputBorder(
+                      borderSide: BorderSide(
+                        color: AppTheme.primaryColor.withValues(alpha: 0.6),
+                        width: 1.2,
+                      ),
                     ),
                   ),
+                ),
+                const VGapLg(),
+
+                _CollapsibleSection(
+                  icon: Icons.notifications_active_rounded,
+                  label: 'Alert Threshold',
+                  summary: '${(_alertThreshold * 100).round()}%',
+                  expanded: _alertExpanded,
+                  onToggle: () => setState(() => _alertExpanded = !_alertExpanded),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Row(
-                            children: [
-                              const Icon(Icons.notifications_active_rounded,
-                                  size: 16, color: AppTheme.warningColor),
-                              const HGapSm(),
-                              Text(
-                                'Alert me when spent reaches',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: AppTheme.textPrimaryColor(context),
-                                ),
-                              ),
-                            ],
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: AppTheme.warningColor.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(8),
+                          Text(
+                            'Trigger at',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textSecondaryColor(context),
                             ),
-                            child: Text(
-                              '${(_alertThreshold * 100).round()}%',
-                              style: const TextStyle(
-                                color: AppTheme.warningColor,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                              ),
+                          ),
+                          Text(
+                            '${(_alertThreshold * 100).round()}%',
+                            style: const TextStyle(
+                              color: AppTheme.warningColor,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 12,
                             ),
                           ),
                         ],
@@ -778,8 +807,9 @@ class _AddBudgetScreenState extends State<AddBudgetScreen> {
                           inactiveTrackColor: AppTheme.warningColor.withValues(alpha: 0.15),
                           thumbColor: AppTheme.warningColor,
                           overlayColor: AppTheme.warningColor.withValues(alpha: 0.12),
-                          trackHeight: 4,
-                          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+                          trackHeight: 3,
+                          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                          overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
                         ),
                         child: Slider(
                           value: _alertThreshold,
@@ -789,45 +819,64 @@ class _AddBudgetScreenState extends State<AddBudgetScreen> {
                           onChanged: (val) => setState(() => _alertThreshold = val),
                         ),
                       ),
+                      const VGapMd(),
                     ],
                   ),
                 ),
+                Divider(
+                  color: AppTheme.borderColor(context).withValues(alpha: 0.45),
+                  height: 8,
+                ),
 
-                const VGapLg(),
-
-                _buildSectionLabel('TRACKING PERIOD'),
-                const VGapSm(),
-                _buildPeriodChips(),
-                _buildDateRangeIndicator(),
-                const VGapLg(),
-
-                // Repeat Config Card
-                _buildSectionCard(
-                  title: 'Repeat & Active Days',
-                  children: [
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        'Repeat Budget Cycle',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: AppTheme.textPrimaryColor(context),
-                        ),
+                // Repeat Config
+                _CollapsibleSection(
+                  icon: Icons.repeat_rounded,
+                  label: 'Repeat & Active Days',
+                  summary: _repeat ? '${_repeatDays.length} days' : 'Off',
+                  expanded: _repeatExpanded,
+                  onToggle: () => setState(() => _repeatExpanded = !_repeatExpanded),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.repeat_rounded,
+                            color: AppTheme.primaryAccentColor(context),
+                            size: 17,
+                          ),
+                          const HGapMd(),
+                          Expanded(
+                            child: Text(
+                              'Repeat Budget Cycle',
+                              style: AppTheme.bodyMedium.copyWith(
+                                color: AppTheme.textPrimaryColor(context),
+                                fontWeight: FontWeight.w500,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                          ),
+                          Transform.scale(
+                            scale: 0.78,
+                            alignment: Alignment.centerRight,
+                            child: Switch(
+                              value: _repeat,
+                              onChanged: (val) {
+                                setState(() {
+                                  _repeat = val;
+                                });
+                              },
+                              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              activeTrackColor: AppTheme.primaryColor.withValues(alpha: 0.5),
+                              activeThumbColor: AppTheme.primaryColor,
+                              inactiveThumbColor: AppTheme.switchInactiveThumbColor(context),
+                              inactiveTrackColor: AppTheme.switchInactiveTrackColor(context),
+                            ),
+                          ),
+                        ],
                       ),
-                      subtitle: Text(
-                        'Automatically reset and repeat this budget.',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppTheme.textSecondaryColor(context),
-                        ),
-                      ),
-                      value: _repeat,
-                      activeThumbColor: AppTheme.primaryColor,
-                      onChanged: (val) {
-                        setState(() {
-                          _repeat = val;
-                        });
-                      },
                     ),
                     if (_repeat) ...[
                       const VGapSm(),
@@ -860,8 +909,8 @@ class _AddBudgetScreenState extends State<AddBudgetScreen> {
                               });
                             },
                             child: Container(
-                              width: 34,
-                              height: 34,
+                              width: 40,
+                              height: 40,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 color: isSelected
@@ -871,27 +920,18 @@ class _AddBudgetScreenState extends State<AddBudgetScreen> {
                                   color: isSelected
                                       ? AppTheme.primaryColor.withValues(alpha: 0.7)
                                       : AppTheme.borderColor(context),
-                                  width: 1.2,
+                                  width: 1.5,
                                 ),
-                                boxShadow: isSelected
-                                    ? [
-                                        BoxShadow(
-                                          color: AppTheme.primaryColor.withValues(alpha: 0.15),
-                                          blurRadius: 4,
-                                          spreadRadius: 1,
-                                        )
-                                      ]
-                                    : null,
                               ),
                               child: Center(
                                 child: Text(
                                   dayLabels[index],
                                   style: TextStyle(
                                     color: isSelected
-                                        ? Colors.white
+                                        ? AppTheme.textPrimaryColor(context)
                                         : AppTheme.textSecondaryColor(context),
                                     fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                                    fontSize: 12,
+                                    fontSize: 13,
                                   ),
                                 ),
                               ),
@@ -901,95 +941,476 @@ class _AddBudgetScreenState extends State<AddBudgetScreen> {
                       ),
                     ],
                   ],
+                  ),
                 ),
 
-                // Scheduled Reminder Card
-                _buildSectionCard(
-                  title: 'Schedule Reminder',
-                  children: [
-                    Container(
-                      decoration: BoxDecoration(
-                        color: AppTheme.surface(context).withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: AppTheme.borderColor(context),
-                          width: 1,
-                        ),
-                      ),
-                      child: ListTile(
-                        leading: Icon(
-                          Icons.alarm_rounded,
-                          color: AppTheme.primaryAccentColor(context),
-                          size: 22,
-                        ),
-                        title: Text(
-                          _scheduledTime != null
-                              ? 'Remind At: ${_formatTimeForDisplay(_scheduledTime!)}'
-                              : 'Set Reminder Time',
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: _scheduledTime != null
-                                ? AppTheme.textPrimaryColor(context)
-                                : AppTheme.textSecondaryColor(context),
-                            fontWeight: _scheduledTime != null ? FontWeight.bold : FontWeight.normal,
-                          ),
-                        ),
-                        trailing: _scheduledTime != null
-                            ? IconButton(
-                                icon: Icon(
-                                  Icons.close_rounded,
-                                  size: 18,
-                                  color: AppTheme.textSecondaryColor(context),
-                                ),
-                                onPressed: () {
-                                  setState(() => _scheduledTime = null);
-                                },
-                              )
-                            : Icon(
-                                Icons.chevron_right_rounded,
-                                color: AppTheme.textSecondaryColor(context),
-                              ),
-                        onTap: () async {
-                          final picked = await showTimePicker(
-                            context: context,
-                            initialTime: _scheduledTime ?? const TimeOfDay(hour: 9, minute: 0),
-                            builder: (context, child) => Theme(
-                              data: ThemeData.dark().copyWith(
-                                colorScheme: ColorScheme.dark(
+                Divider(
+                  color: AppTheme.borderColor(context).withValues(alpha: 0.45),
+                  height: 8,
+                ),
+
+                // Scheduled Reminder
+                _CollapsibleSection(
+                  icon: Icons.alarm_rounded,
+                  label: 'Schedule Reminder',
+                  summary: _scheduledTime != null
+                      ? _formatTimeForDisplay(_scheduledTime!)
+                      : 'Not set',
+                  expanded: _reminderExpanded,
+                  onToggle: () =>
+                      setState(() => _reminderExpanded = !_reminderExpanded),
+                  child: GestureDetector(
+                      onTap: () async {
+                        final picked = await showTimePicker(
+                          context: context,
+                          initialTime: _scheduledTime ?? const TimeOfDay(hour: 9, minute: 0),
+                          builder: (context, child) {
+                            final theme = Theme.of(context);
+                            return Theme(
+                              data: theme.copyWith(
+                                colorScheme: theme.colorScheme.copyWith(
                                   primary: AppTheme.primaryColor,
-                                  surface: AppTheme.surfaceColor,
+                                  surface: AppTheme.surface(context),
                                 ),
                               ),
                               child: child!,
+                            );
+                          },
+                        );
+                        if (picked != null) {
+                          setState(() => _scheduledTime = picked);
+                        }
+                      },
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                        decoration: BoxDecoration(
+                          color: AppTheme.surface(context).withValues(alpha: 0.3),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: _scheduledTime != null
+                                ? AppTheme.primaryColor.withValues(alpha: 0.4)
+                                : AppTheme.borderColor(context),
+                            width: 1,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.access_time_rounded,
+                              color: _scheduledTime != null
+                                  ? AppTheme.primaryAccentColor(context)
+                                  : AppTheme.textSecondaryColor(context),
+                              size: 20,
                             ),
-                          );
-                          if (picked != null) {
-                            setState(() => _scheduledTime = picked);
-                          }
-                        },
+                            const HGapMd(),
+                            Expanded(
+                              child: Text(
+                                _scheduledTime != null
+                                    ? _formatTimeForDisplay(_scheduledTime!)
+                                    : 'Set Time',
+                                style: TextStyle(
+                                  color: _scheduledTime != null
+                                      ? AppTheme.textPrimaryColor(context)
+                                      : AppTheme.textSecondaryColor(context),
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ),
+                            if (_scheduledTime != null)
+                              GestureDetector(
+                                onTap: () => setState(() => _scheduledTime = null),
+                                child: Icon(
+                                  Icons.close_rounded,
+                                  color: AppTheme.textSecondaryColor(context)
+                                      .withValues(alpha: 0.6),
+                                  size: 18,
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
-                  ],
                 ),
-
-                const VGapLg(),
-
-                AppTitleInput(
-                  controller: _descriptionController,
-                  label: 'description',
-                  hintText: 'Enter budget description (optional)...',
-                  icon: Icons.description_outlined,
-                  validator: (val) => null,
-                ),
-
-                const VGapLg(),
 
                 const VGapXxl(),
               ],
             ),
           ),
+          ),
         ],
       ),
+    );
+  }
+}
+
+class _CollapsibleSection extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String summary;
+  final bool expanded;
+  final VoidCallback onToggle;
+  final Widget child;
+
+  const _CollapsibleSection({
+    required this.icon,
+    required this.label,
+    required this.summary,
+    required this.expanded,
+    required this.onToggle,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onToggle,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryColor.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 16,
+                    color: AppTheme.primaryAccentColor(context),
+                  ),
+                ),
+                const HGapMd(),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: AppTheme.bodyMedium.copyWith(
+                      color: AppTheme.textPrimaryColor(context),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+                if (!expanded) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppTheme.subtleFillColor(context),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      summary,
+                      style: AppTheme.bodySmall.copyWith(
+                        color: AppTheme.textSecondaryColor(context),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const HGapXs(),
+                ],
+                AnimatedRotation(
+                  turns: expanded ? 0.5 : 0.0,
+                  duration: const Duration(milliseconds: 180),
+                  child: Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 20,
+                    color: AppTheme.textSecondaryColor(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (expanded) ...[
+          const VGapXs(),
+          child,
+          const VGapSm(),
+        ],
+      ],
+    );
+  }
+}
+
+class _BudgetTransactionsScreen extends StatefulWidget {
+  final Budget budget;
+  final BudgetService budgetService;
+  final DateFormat dateFormat;
+
+  const _BudgetTransactionsScreen({
+    required this.budget,
+    required this.budgetService,
+    required this.dateFormat,
+  });
+
+  @override
+  State<_BudgetTransactionsScreen> createState() => _BudgetTransactionsScreenState();
+}
+
+class _BudgetTransactionsScreenState extends State<_BudgetTransactionsScreen> {
+  static final DateFormat _rangeDateFormat = DateFormat('dd-MMM-yyyy');
+  DateTime? _filterStartDate;
+  DateTime? _filterEndDate;
+  String _filterType = 'all';
+  String _filterValidation = 'all';
+  List<Transaction> _latestFiltered = const [];
+
+  bool get _hasActiveFilter =>
+      _filterStartDate != null || _filterEndDate != null || _filterType != 'all' || _filterValidation != 'all';
+
+  void _openFilterSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => TransactionFilterSheet(
+        initialStartDate: _filterStartDate,
+        initialEndDate: _filterEndDate,
+        initialType: _filterType,
+        initialValidation: _filterValidation,
+        onApply: (start, end, type, validation) {
+          setState(() {
+            _filterStartDate = start;
+            _filterEndDate = end;
+            _filterType = type;
+            _filterValidation = validation;
+          });
+        },
+      ),
+    );
+  }
+
+  void _openCategoryBreakdown() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => CategoryBreakdownSheet(
+        budget: widget.budget,
+        transactions: _latestFiltered,
+        getTagIcon: (_) => Icons.category_outlined,
+        getTagColor: (_) => AppTheme.primaryColor,
+        getTagName: (tag) => tag.isNotEmpty ? tag : 'Other',
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FullScreenPage(
+      title: '${widget.budget.name} Transactions',
+      showBackButton: true,
+      isScrollable: false,
+      headerSpacing: 56.0,
+      children: [
+        Expanded(
+          child: StreamBuilder<List<Transaction>>(
+            stream: widget.budgetService.getTransactionsStream(),
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
+                return Center(child: CircularProgressIndicator(color: AppTheme.primaryColor));
+              }
+              final items = (snapshot.data ?? const <Transaction>[])
+                  .where((t) {
+                    if (t.budgetId != widget.budget.id) return false;
+                    if (_filterStartDate != null && t.expenseDate.isBefore(_filterStartDate!)) {
+                      return false;
+                    }
+                    if (_filterEndDate != null && t.expenseDate.isAfter(_filterEndDate!.add(const Duration(days: 1)))) {
+                      return false;
+                    }
+                    final isGain = t.amount < 0;
+                    if (_filterType == 'debit' && isGain) return false;
+                    if (_filterType == 'credit' && !isGain) return false;
+                    if (_filterValidation == 'validated' && !t.isValidated) return false;
+                    if (_filterValidation == 'pending' && t.isValidated) return false;
+                    return true;
+                  })
+                  .toList()
+                ..sort((a, b) => b.expenseDate.compareTo(a.expenseDate));
+
+              _latestFiltered = items;
+
+              final totalAmount = items.fold<double>(0.0, (sum, tx) => sum + tx.amount);
+              final totalCategories = items
+                  .map((tx) => tx.tag.isNotEmpty ? tx.tag : 'Other')
+                  .toSet()
+                  .length;
+              final DateTime? rangeStart = _filterStartDate ??
+                  (items.isNotEmpty ? items.last.expenseDate : widget.budget.startDate);
+              final DateTime? rangeEnd = _filterEndDate ??
+                  (items.isNotEmpty ? items.first.expenseDate : widget.budget.endDate);
+              final dateRangeText = (rangeStart != null && rangeEnd != null)
+                  ? '${_rangeDateFormat.format(rangeStart)} - ${_rangeDateFormat.format(rangeEnd)}'
+                  : '';
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const VGapMd(),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            RichText(
+                              text: TextSpan(
+                                text: 'Amount: ₹${totalAmount.toStringAsFixed(0)}',
+                                style: TextStyle(
+                                  color: AppTheme.primaryColor,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                children: [
+                                  TextSpan(
+                                    text: ' · Categories: $totalCategories',
+                                    style: TextStyle(
+                                      color: AppTheme.textSecondaryColor(context),
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (dateRangeText.isNotEmpty)
+                              Text(
+                                dateRangeText,
+                                style: TextStyle(
+                                  color: AppTheme.textSecondaryColor(context),
+                                  fontSize: 11,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        icon: Icon(
+                          Icons.pie_chart_outline_rounded,
+                          color: AppTheme.textPrimaryColor(context),
+                          size: 20,
+                        ),
+                        tooltip: 'Spend by Category',
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                        onPressed: _openCategoryBreakdown,
+                      ),
+                      const HGapXs(),
+                      IconButton(
+                        icon: Icon(
+                          Icons.filter_list_rounded,
+                          color: _hasActiveFilter
+                              ? AppTheme.primaryAccentColor(context)
+                              : AppTheme.textPrimaryColor(context),
+                          size: 20,
+                        ),
+                        tooltip: 'Filter',
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                        onPressed: _openFilterSheet,
+                      ),
+                    ],
+                  ),
+                  const VGapXs(),
+                  Expanded(
+                    child: items.isEmpty
+                        ? Center(
+                            child: Text(
+                              'No transactions found for this budget.',
+                              style: AppTheme.bodyMedium.copyWith(
+                                color: AppTheme.textSecondaryColor(context),
+                              ),
+                            ),
+                          )
+                        : ListView.separated(
+                            padding: EdgeInsets.only(
+                              bottom: MediaQuery.paddingOf(context).bottom + 24,
+                            ),
+                            itemCount: items.length,
+                            separatorBuilder: (_, __) => Divider(
+                              height: 1,
+                              color: AppTheme.borderColor(context),
+                            ),
+                            itemBuilder: (context, index) {
+                              final tx = items[index];
+                              final isGain = tx.amount < 0;
+                              final title = tx.description.isNotEmpty
+                                  ? '${tx.tag} | ${tx.description}'
+                                  : tx.tag;
+                              return InkWell(
+                                onTap: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => TransactionDetailScreen(
+                                        budget: widget.budget,
+                                        transaction: tx,
+                                      ),
+                                    ),
+                                  );
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 12),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              title,
+                                              style: TextStyle(
+                                                color: AppTheme.textPrimaryColor(context),
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                            const VGapXs(),
+                                            Text(
+                                              '${widget.dateFormat.format(tx.expenseDate)} · ${tx.paymentMethod}',
+                                              style: TextStyle(
+                                                color: AppTheme.textSecondaryColor(context),
+                                                fontSize: 11,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const HGapSm(),
+                                      Text(
+                                        '${isGain ? '+' : '-'}₹${tx.amount.abs().toStringAsFixed(0)}',
+                                        style: TextStyle(
+                                          color: isGain ? AppTheme.successColor : AppTheme.errorColor,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
