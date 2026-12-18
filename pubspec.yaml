@@ -1,0 +1,38 @@
+name: log
+description: "A new Flutter project."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.11.1
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+  sqflite: ^2.3.3
+  hive: ^2.2.3
+  hive_flutter: ^1.1.0
+  uuid: ^4.4.0
+  intl: ^0.20.2
+  google_fonts: ^8.0.2
+  flutter_local_notifications: ^17.2.1
+  timezone: ^0.9.4
+  permission_handler: ^11.3.1
+  path_provider: ^2.1.0
+  get_it: ^8.0.0
+
+  path: any
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/images/splash_logo.png
