@@ -24,6 +24,30 @@ class NoteService {
 
   // ─── Queries ──────────────────────────────────────────────────────────────
 
+  Stream<List<NoteEntity>> _getNotesByTypeStream(String type) {
+    return getNotesStream().map(
+      (notes) => notes.where((n) => n.type == type).toList(),
+    );
+  }
+
+  Stream<List<NoteEntity>> getRemindersStream() =>
+      _getNotesByTypeStream('reminder');
+
+  Stream<List<NoteEntity>> getHiddenNotesStream() =>
+      _getNotesByTypeStream('hidden');
+
+  Future<List<NoteEntity>> getUnacknowledgedReminders() async {
+    final notes = HiveUtils.readAll<NoteEntity>(
+      HiveService.notesBox,
+      (id, map) => NoteEntity.fromJson(id, map),
+    );
+    final result = notes
+        .where((n) => n.type == 'reminder' && !n.isAcknowledged)
+        .toList()
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    return result;
+  }
+
   Future<int> getNextDayNumber() async {
     final notes = HiveUtils.readAll<NoteEntity>(
       HiveService.notesBox,
@@ -51,6 +75,8 @@ class NoteService {
     String mood,
     List<String> tags, {
     bool isPinned = false,
+    String type = 'note',
+    bool isAcknowledged = false,
   }) async {
     final id = IdUtils.generateId();
     final entry = NoteEntity(
@@ -61,6 +87,8 @@ class NoteService {
       mood: mood,
       tags: tags,
       isPinned: isPinned,
+      type: type,
+      isAcknowledged: isAcknowledged,
     );
     await HiveService.notesBox.put(id, entry.toJson());
     return id;
@@ -72,6 +100,8 @@ class NoteService {
     String mood,
     List<String> tags, {
     bool isPinned = false,
+    String type = 'note',
+    bool isAcknowledged = false,
   }) {
     return createEntry(
       title,
@@ -79,6 +109,8 @@ class NoteService {
       mood,
       tags,
       isPinned: isPinned,
+      type: type,
+      isAcknowledged: isAcknowledged,
     );
   }
 
@@ -89,6 +121,8 @@ class NoteService {
     String mood,
     List<String> tags, {
     bool isPinned = false,
+    String? type,
+    bool? isAcknowledged,
   }) async {
     final existing = HiveUtils.safeGet(HiveService.notesBox, id);
     if (existing == null) return;
@@ -99,7 +133,25 @@ class NoteService {
       mood: mood,
       tags: tags,
       isPinned: isPinned,
+      type: type,
+      isAcknowledged: isAcknowledged,
     );
+    await HiveService.notesBox.put(id, updated.toJson());
+  }
+
+  Future<void> acknowledgeReminder(String id) async {
+    final existing = HiveUtils.safeGet(HiveService.notesBox, id);
+    if (existing == null) return;
+    final updated =
+        NoteEntity.fromJson(id, existing).copyWith(isAcknowledged: true);
+    await HiveService.notesBox.put(id, updated.toJson());
+  }
+
+  Future<void> reactivateReminder(String id) async {
+    final existing = HiveUtils.safeGet(HiveService.notesBox, id);
+    if (existing == null) return;
+    final updated =
+        NoteEntity.fromJson(id, existing).copyWith(isAcknowledged: false);
     await HiveService.notesBox.put(id, updated.toJson());
   }
 

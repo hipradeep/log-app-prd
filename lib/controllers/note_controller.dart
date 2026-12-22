@@ -11,15 +11,13 @@ class NoteController extends ChangeNotifier {
   List<NoteEntity> _notes = [];
   List<NoteEntity> _pinnedNotes = [];
   bool _isLoading = true;
-  bool _isLoadingMore = false;
   String? _errorMessage;
-  int _daysLoaded = 7;
+  bool _isDisposed = false;
 
   // Getters
   List<NoteEntity> get notes => _notes;
   List<NoteEntity> get pinnedNotes => _pinnedNotes;
   bool get isLoading => _isLoading;
-  bool get isLoadingMore => _isLoadingMore;
   String? get errorMessage => _errorMessage;
 
   // Memoized grouped journals for masonry layout (unpinned only)
@@ -42,63 +40,63 @@ class NoteController extends ChangeNotifier {
     _initStream();
   }
 
+  void _safeNotify() {
+    if (!_isDisposed) {
+      notifyListeners();
+    }
+  }
+
   void _initStream() {
     _isLoading = true;
-    notifyListeners();
+    _safeNotify();
     _subscribeToStream();
   }
 
   Future<void> refresh() async {
     _subscribeToStream();
-    await Future.delayed(const Duration(milliseconds: 800));
+    await Future.delayed(const Duration(milliseconds: 500));
   }
 
   void _subscribeToStream() {
     _notesub?.cancel();
-    
-    final oldestDate = DateTime.now().subtract(Duration(days: _daysLoaded));
-    final oldestDateStart = DateTime(oldestDate.year, oldestDate.month, oldestDate.day);
 
-    _notesub = _noteService.getNotesStream(oldestDate: oldestDateStart).listen(
-      (journalsData) {
-        _notes = journalsData;
+    try {
+      _notesub = _noteService.getNotesStream().listen(
+        (journalsData) {
+          _notes = journalsData;
 
-        // Partition into pinned and unpinned
-        _pinnedNotes = _notes.where((n) => n.isPinned).toList();
-        final unpinned = _notes.where((n) => !n.isPinned).toList();
+          // Partition into pinned and unpinned
+          _pinnedNotes = _notes.where((n) => n.isPinned).toList();
+          final unpinned = _notes.where((n) => !n.isPinned).toList();
 
-        // Pre-compute grouped journals (unpinned only) for masonry layout
-        final Map<String, List<NoteEntity>> newGrouped = {};
-        for (var entry in unpinned) {
-          final label = _getFormattedDateLabel(entry.timestamp);
-          newGrouped.putIfAbsent(label, () => []).add(entry);
-        }
-        _groupedJournals = newGrouped;
+          // Pre-compute grouped journals (unpinned only) for masonry layout
+          final Map<String, List<NoteEntity>> newGrouped = {};
+          for (var entry in unpinned) {
+            final label = _getFormattedDateLabel(entry.timestamp);
+            newGrouped.putIfAbsent(label, () => []).add(entry);
+          }
+          _groupedJournals = newGrouped;
 
-        _isLoading = false;
-        _isLoadingMore = false;
-        _errorMessage = null;
-        notifyListeners();
-      },
-      onError: (error) {
-        _isLoading = false;
-        _isLoadingMore = false;
-        _errorMessage = error.toString();
-        notifyListeners();
-      },
-    );
-  }
-
-  void loadMore() {
-    if (_isLoadingMore) return;
-    _isLoadingMore = true;
-    _daysLoaded += 3;
-    notifyListeners();
-    _subscribeToStream();
+          _isLoading = false;
+          _errorMessage = null;
+          _safeNotify();
+        },
+        onError: (error) {
+          _isLoading = false;
+          _errorMessage = error.toString();
+          _safeNotify();
+        },
+      );
+    } catch (e) {
+      _isLoading = false;
+      _errorMessage = e.toString();
+      _safeNotify();
+    }
   }
 
   @override
   void dispose() {
+    _isDisposed = true;
     _notesub?.cancel();
     super.dispose();
   }
@@ -111,12 +109,13 @@ class NoteController extends ChangeNotifier {
     String mood,
     List<String> tags, {
     bool isPinned = false,
+    String type = 'note',
   }) async {
     try {
-      await _noteService.createEntry(title, content, mood, tags, isPinned: isPinned);
+      await _noteService.addEntry(title, content, mood, tags, isPinned: isPinned, type: type);
     } catch (e) {
       _errorMessage = e.toString();
-      notifyListeners();
+      _safeNotify();
       rethrow;
     }
   }
@@ -128,12 +127,23 @@ class NoteController extends ChangeNotifier {
     String mood,
     List<String> tags, {
     bool isPinned = false,
+    String type = 'note',
+    bool? isAcknowledged,
   }) async {
     try {
-      await _noteService.updateEntry(id, title, content, mood, tags, isPinned: isPinned);
+      await _noteService.updateEntry(
+        id,
+        title,
+        content,
+        mood,
+        tags,
+        isPinned: isPinned,
+        type: type,
+        isAcknowledged: isAcknowledged ?? (type == 'reminder' ? false : null),
+      );
     } catch (e) {
       _errorMessage = e.toString();
-      notifyListeners();
+      _safeNotify();
       rethrow;
     }
   }
@@ -143,7 +153,7 @@ class NoteController extends ChangeNotifier {
       await _noteService.togglePin(id, isPinned);
     } catch (e) {
       _errorMessage = e.toString();
-      notifyListeners();
+      _safeNotify();
       rethrow;
     }
   }
@@ -153,7 +163,7 @@ class NoteController extends ChangeNotifier {
       await _noteService.deleteEntry(id);
     } catch (e) {
       _errorMessage = e.toString();
-      notifyListeners();
+      _safeNotify();
       rethrow;
     }
   }

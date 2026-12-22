@@ -281,6 +281,11 @@ class CloudBackupController extends ChangeNotifier with WidgetsBindingObserver {
     try {
       await _authService.signOut();
     } finally {
+      try {
+        await DataExportService.clearAllData();
+      } catch (e) {
+        _errorMessage = 'Signed out, but failed to clear local data: $e';
+      }
       _account = null;
       _lastBackupDate = null;
       _notify();

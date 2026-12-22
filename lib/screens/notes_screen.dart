@@ -18,6 +18,7 @@ class NotesScreen extends StatefulWidget {
 class _NotesScreenState extends State<NotesScreen> {
   late final NoteController _controller;
   bool _isGridView = true;
+  final Set<String> _collapsedGroups = {};
 
   @override
   void initState() {
@@ -33,6 +34,16 @@ class _NotesScreenState extends State<NotesScreen> {
         _isGridView = isGrid;
       });
     }
+  }
+
+  void _toggleGroup(String groupKey) {
+    setState(() {
+      if (_collapsedGroups.contains(groupKey)) {
+        _collapsedGroups.remove(groupKey);
+      } else {
+        _collapsedGroups.add(groupKey);
+      }
+    });
   }
 
   Future<void> _toggleGridView() async {
@@ -161,41 +172,33 @@ class _NotesScreenState extends State<NotesScreen> {
 
     final pinnedNotes = _controller.pinnedNotes;
     final groupedJournals = _controller.groupedJournals;
+    final isPinnedCollapsed = _collapsedGroups.contains('PINNED');
     final sections = <Widget>[
       if (pinnedNotes.isNotEmpty) ...[
-        Padding(
-          padding: const EdgeInsets.only(top: 8, bottom: 8),
-          child: Row(
-            children: [
-              Icon(Icons.push_pin_rounded, size: 13, color: AppTheme.primaryColor),
-              const HGapSm(),
-              Text(
-                'PINNED',
-                style: AppTheme.bodySmall.copyWith(
-                  color: AppTheme.primaryColor,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1.2,
-                ),
-              ),
-            ],
-          ),
+        _NoteGroupHeader(
+          title: 'PINNED',
+          count: pinnedNotes.length,
+          isCollapsed: isPinnedCollapsed,
+          accentColor: AppTheme.primaryColor,
+          onTap: () => _toggleGroup('PINNED'),
         ),
-        _buildListOrGrid(context, pinnedNotes, _controller),
+        if (!isPinnedCollapsed)
+          _buildListOrGrid(context, pinnedNotes, _controller),
       ],
-      ...groupedJournals.entries.expand((entry) => [
-            Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 8),
-              child: Text(
-                entry.key.toUpperCase(),
-                style: AppTheme.bodySmall.copyWith(
-                  color: AppTheme.primaryAccentColor(context),
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1.2,
-                ),
-              ),
-            ),
+      ...groupedJournals.entries.expand((entry) {
+        final isCollapsed = _collapsedGroups.contains(entry.key);
+        return [
+          _NoteGroupHeader(
+            title: entry.key.toUpperCase(),
+            count: entry.value.length,
+            isCollapsed: isCollapsed,
+            accentColor: AppTheme.primaryAccentColor(context),
+            onTap: () => _toggleGroup(entry.key),
+          ),
+          if (!isCollapsed)
             _buildListOrGrid(context, entry.value, _controller),
-          ]),
+        ];
+      }),
     ];
 
     return RefreshIndicator(
@@ -203,9 +206,9 @@ class _NotesScreenState extends State<NotesScreen> {
       color: AppTheme.primaryColor,
       child: ListView.builder(
         padding: EdgeInsets.only(
-          left: 24,
-          right: 24,
-          top: 0,
+          left: 16,
+          right: 16,
+          top: 4,
           bottom: MediaQuery.paddingOf(context).bottom + 100,
         ),
         physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
@@ -222,10 +225,9 @@ class _NotesScreenState extends State<NotesScreen> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: List.generate(entries.length, (i) {
-          return _NoteCard(
+          return _CompactNoteRow(
             entry: entries[i],
             controller: controller,
-            index: i,
           );
         }),
       );
@@ -319,6 +321,239 @@ class _NotesScreenState extends State<NotesScreen> {
         }
         return item;
       }),
+    );
+  }
+}
+
+class _NoteGroupHeader extends StatelessWidget {
+  final String title;
+  final int count;
+  final bool isCollapsed;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  const _NoteGroupHeader({
+    required this.title,
+    required this.count,
+    required this.isCollapsed,
+    required this.accentColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final textColor = AppTheme.textSecondaryColor(context);
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppTheme.smallBorderRadius),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+        child: Row(
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: accentColor,
+                letterSpacing: 0.8,
+              ),
+            ),
+            const HGapSm(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppTheme.surface(context),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: AppTheme.borderColor(context),
+                  width: 0.8,
+                ),
+              ),
+              child: Text(
+                '$count',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: textColor,
+                  height: 1.1,
+                ),
+              ),
+            ),
+            const Spacer(),
+            AnimatedRotation(
+              turns: isCollapsed ? 0.0 : 0.25,
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeInOut,
+              child: Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: textColor,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CompactNoteRow extends StatelessWidget {
+  final NoteEntity entry;
+  final NoteController controller;
+
+  _CompactNoteRow({
+    required this.entry,
+    required this.controller,
+  }) : super(key: ValueKey('compact_${entry.id}'));
+
+  static final DateFormat _compactDateFormat = DateFormat('d MMM');
+
+  @override
+  Widget build(BuildContext context) {
+    final isReminder = entry.type == 'reminder';
+    final displayTitle = entry.title.trim().isNotEmpty ? entry.title.trim() : 'Untitled';
+    final preview = entry.content.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final dateStr = _compactDateFormat.format(entry.timestamp);
+    final subtitleText = preview.isNotEmpty ? '$preview  •  $dateStr' : dateStr;
+
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 8.0),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => NoteWriteScreen(existingEntry: entry),
+              ),
+            ),
+            onLongPress: () => showModalBottomSheet(
+              context: context,
+              backgroundColor: Colors.transparent,
+              builder: (_) => NoteOptionsSheet(
+                entry: entry,
+                onDelete: () => controller.deleteEntry(entry.id),
+                onPinToggle: () => controller.togglePin(entry.id, !entry.isPinned),
+              ),
+            ),
+            borderRadius: BorderRadius.circular(AppTheme.defaultBorderRadius),
+            child: Ink(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppTheme.surface(context),
+                borderRadius: BorderRadius.circular(AppTheme.defaultBorderRadius),
+                border: Border.all(
+                  color: isReminder
+                      ? AppTheme.warningColor.withValues(alpha: 0.35)
+                      : AppTheme.borderColor(context),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppTheme.shadowColor(context),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: isReminder
+                          ? AppTheme.warningColor.withValues(alpha: 0.14)
+                          : AppTheme.primaryColor.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Center(
+                      child: isReminder
+                          ? const Icon(
+                              Icons.notifications_active_outlined,
+                              size: 18,
+                              color: AppTheme.warningColor,
+                            )
+                          : Text(
+                              entry.mood.isNotEmpty ? entry.mood : '📝',
+                              style: const TextStyle(fontSize: 17),
+                            ),
+                    ),
+                  ),
+                  const HGapMd(),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                displayTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.bodyMedium.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.textPrimaryColor(context),
+                                ),
+                              ),
+                            ),
+                            if (entry.isPinned) ...[
+                              const HGapXs(),
+                              Icon(
+                                Icons.push_pin_rounded,
+                                size: 13,
+                                color: AppTheme.primaryColor,
+                              ),
+                            ],
+                            if (isReminder) ...[
+                              const HGapXs(),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.warningColor.withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  'Reminder',
+                                  style: AppTheme.bodyMicro.copyWith(
+                                    color: AppTheme.warningColor,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 10,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const VGapXs(),
+                        Text(
+                          subtitleText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTheme.bodySmall.copyWith(
+                            color: AppTheme.textSecondaryColor(context),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const HGapSm(),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: AppTheme.textSecondaryColor(context),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

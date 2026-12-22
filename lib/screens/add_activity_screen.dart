@@ -4,11 +4,14 @@ import 'package:intl/intl.dart' hide TextDirection;
 import '../theme/app_theme.dart';
 import '../widgets/app_spacers.dart';
 import '../widgets/full_screen_page.dart';
+import '../widgets/expandable_description.dart';
 import '../models/activity.dart';
 import '../widgets/app_popup_menu_button.dart';
 import '../widgets/app_text_action_button.dart';
+import '../widgets/duration_preset_selector.dart';
 import '../widgets/emoji_picker.dart';
 import '../widgets/pause_activity_sheet.dart';
+import 'manage_labels_screen.dart';
 
 class AddActivityScreen extends StatefulWidget {
   final Function(String name, String trackingType, int targetCount, {
@@ -18,11 +21,11 @@ class AddActivityScreen extends StatefulWidget {
     DateTime? endDate,
     List<String> subTaskTemplates,
     String? description,
-    bool skippable,
     bool reminderEnabled,
     double weight,
     int points,
     int focusDuration,
+    int? defaultDurationMinutes,
     bool isPomodoroFocusEnabled,
     String? symbolType,
     String? symbolValue,
@@ -36,11 +39,11 @@ class AddActivityScreen extends StatefulWidget {
     DateTime? endDate,
     List<String> subTaskTemplates,
     String? description,
-    bool skippable,
     bool reminderEnabled,
     double weight,
     int points,
     int focusDuration,
+    int? defaultDurationMinutes,
     bool isPomodoroFocusEnabled,
     String? symbolType,
     String? symbolValue,
@@ -74,11 +77,12 @@ class _AddActivityScreenState extends State<AddActivityScreen> with WidgetsBindi
   bool _canUnfocus = false;
   final Set<int> _draggedIndices = {};
   bool _dragSelectMode = true;
-  bool _skippable = false;
   bool _reminderEnabled = true;
   double _weight = 1.0;
   int _points = 10;
   int _focusDuration = 25;
+  int? _defaultDurationMinutes;
+  bool _defaultDurationExpanded = false;
   bool _isPomodoroFocusEnabled = false;
   bool _dateRangeExpanded = false;
   bool _optionsExpanded = false;
@@ -118,11 +122,11 @@ class _AddActivityScreenState extends State<AddActivityScreen> with WidgetsBindi
       if (a.subTaskTemplates.isNotEmpty) {
         _subTasks.addAll(a.subTaskTemplates);
       }
-      _skippable = a.skippable;
       _reminderEnabled = a.reminderEnabled;
       _weight = a.weight;
       _points = a.points;
       _focusDuration = a.focusDuration;
+      _defaultDurationMinutes = a.defaultDurationMinutes;
       _isPomodoroFocusEnabled = a.isPomodoroFocusEnabled;
       _symbolValue = a.symbolValue;
     } else if (widget.initialTrackingType != null) {
@@ -189,7 +193,9 @@ class _AddActivityScreenState extends State<AddActivityScreen> with WidgetsBindi
     final timeStr = _trackingType == 'multiple' ? null : _formatTimeOfDay(_scheduledTime);
     final finalSubTasks = _trackingType == 'multiple'
         ? _subTasks
-        : (_trackingType == 'single' ? <String>['$name|$timeStr'] : <String>[]);
+        : (_trackingType == 'single'
+            ? <String>[timeStr != null ? '$name|$timeStr' : name]
+            : <String>[]);
     final finalTargetCount = _trackingType == 'single'
         ? 1
         : (_trackingType == 'multiple' ? finalSubTasks.length : 1);
@@ -207,13 +213,15 @@ class _AddActivityScreenState extends State<AddActivityScreen> with WidgetsBindi
         endDate: _endDate,
         subTaskTemplates: finalSubTasks,
         description: descriptionStr,
-        skippable: _skippable,
         reminderEnabled: _reminderEnabled,
         weight: _weight,
         points: _points,
         focusDuration: _focusDuration,
+        defaultDurationMinutes: _defaultDurationMinutes ?? 0,
         isPomodoroFocusEnabled: _isPomodoroFocusEnabled,
-        symbolType: _symbolValue != null ? 'emoji' : null,
+        symbolType: _symbolValue != null
+            ? (HourLogLabelConfig.isEmoji(_symbolValue!) ? 'emoji' : 'icon')
+            : null,
         symbolValue: _symbolValue,
       );
     } else {
@@ -227,13 +235,15 @@ class _AddActivityScreenState extends State<AddActivityScreen> with WidgetsBindi
         endDate: _endDate,
         subTaskTemplates: finalSubTasks,
         description: descriptionStr,
-        skippable: _skippable,
         reminderEnabled: _reminderEnabled,
         weight: _weight,
         points: _points,
         focusDuration: _focusDuration,
+        defaultDurationMinutes: _defaultDurationMinutes ?? 0,
         isPomodoroFocusEnabled: _isPomodoroFocusEnabled,
-        symbolType: _symbolValue != null ? 'emoji' : null,
+        symbolType: _symbolValue != null
+            ? (HourLogLabelConfig.isEmoji(_symbolValue!) ? 'emoji' : 'icon')
+            : null,
         symbolValue: _symbolValue,
       );
     }
@@ -241,32 +251,70 @@ class _AddActivityScreenState extends State<AddActivityScreen> with WidgetsBindi
   }
 
   Future<void> _pickIcon() async {
-    final picked = await EmojiPicker.showAsBottomSheet(
+    final picked = await EmojiPicker.showSymbolPicker(
       context,
-      currentEmoji: _symbolValue ?? '🎯',
+      currentValue: _symbolValue ?? '🎯',
+      iconCategories: HourLogLabelConfig.iconCategories,
+      initialTab: 1,
     );
     if (picked != null && mounted) {
       setState(() => _symbolValue = picked);
     }
   }
 
-  Future<void> _pickTime() async {
-    final picked = await showTimePicker(
+  Future<TimeOfDay?> _showThemedTimePicker(TimeOfDay initial) {
+    return showTimePicker(
       context: context,
-      initialTime: _scheduledTime ?? const TimeOfDay(hour: 8, minute: 0),
+      initialTime: initial,
       builder: (context, child) {
         final currentTheme = Theme.of(context);
+        final isDark = AppTheme.isDarkMode(context);
+        final surface = AppTheme.surface(context);
+        final onSurface = AppTheme.textPrimaryColor(context);
+        final secondary = AppTheme.textSecondaryColor(context);
+        final accent = AppTheme.primaryAccentColor(context);
+
         return Theme(
           data: currentTheme.copyWith(
             colorScheme: currentTheme.colorScheme.copyWith(
               primary: AppTheme.primaryColor,
-              surface: AppTheme.surface(context),
+              onPrimary: Colors.white,
+              surface: surface,
+              onSurface: onSurface,
+            ),
+            timePickerTheme: TimePickerThemeData(
+              backgroundColor: surface,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              dialBackgroundColor: AppTheme.background(context),
+              dialHandColor: AppTheme.primaryColor,
+              dialTextColor: onSurface,
+              entryModeIconColor: accent,
+              hourMinuteColor: AppTheme.primaryColor.withValues(alpha: isDark ? 0.18 : 0.1),
+              hourMinuteTextColor: accent,
+              dayPeriodColor: WidgetStateColor.resolveWith(
+                (states) => states.contains(WidgetState.selected)
+                    ? AppTheme.primaryColor.withValues(alpha: 0.2)
+                    : Colors.transparent,
+              ),
+              dayPeriodTextColor: WidgetStateColor.resolveWith(
+                (states) => states.contains(WidgetState.selected) ? accent : secondary,
+              ),
+              helpTextStyle: TextStyle(
+                color: secondary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.5,
+              ),
             ),
           ),
           child: child!,
         );
       },
     );
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await _showThemedTimePicker(_scheduledTime ?? const TimeOfDay(hour: 8, minute: 0));
     if (picked != null) {
       setState(() => _scheduledTime = picked);
     }
@@ -415,8 +463,6 @@ class _AddActivityScreenState extends State<AddActivityScreen> with WidgetsBindi
 
           // Remind Me At (Only for Single activities)
           if (_trackingType == 'single') ...[
-            _buildSectionLabel('REMIND ME AT', icon: Icons.access_time_rounded),
-            const VGapSm(),
             _buildTimePickerRow(),
             const VGapLg(),
           ],
@@ -452,29 +498,13 @@ class _AddActivityScreenState extends State<AddActivityScreen> with WidgetsBindi
           _CollapsibleSection(
             icon: Icons.tune_rounded,
             label: 'Options',
-            summary: _skippable
-                ? 'Skippable'
-                : (_reminderEnabled ? 'Reminders' : 'Custom'),
+            summary: _reminderEnabled ? 'Reminders' : 'Custom',
             expanded: _optionsExpanded,
             onToggle: () =>
                 setState(() => _optionsExpanded = !_optionsExpanded),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _MinimalToggleRow(
-                  icon: Icons.double_arrow_rounded,
-                  iconColor: _skippable
-                      ? AppTheme.warningColor
-                      : AppTheme.textSecondaryColor(context),
-                  title: 'Skippable',
-                  subtitle: 'Allow skipping this activity for the day',
-                  value: _skippable,
-                  onChanged: (val) => setState(() => _skippable = val),
-                ),
-                Divider(
-                  color: AppTheme.borderColor(context).withValues(alpha: 0.45),
-                  height: 8,
-                ),
                 _MinimalToggleRow(
                   icon: Icons.notifications_active_rounded,
                   iconColor: _reminderEnabled
@@ -518,8 +548,37 @@ class _AddActivityScreenState extends State<AddActivityScreen> with WidgetsBindi
             onToggle: () => setState(() => _rewardExpanded = !_rewardExpanded),
             child: _buildPointsSelector(),
           ),
+          Divider(
+            color: AppTheme.borderColor(context).withValues(alpha: 0.45),
+            height: 8,
+          ),
+          _CollapsibleSection(
+            icon: Icons.schedule_rounded,
+            label: 'Default Log Duration',
+            summary: _defaultDurationMinutes == null
+                ? 'Off'
+                : (_defaultDurationMinutes! < 60
+                    ? '${_defaultDurationMinutes}m'
+                    : '${_defaultDurationMinutes! ~/ 60}h'),
+            expanded: _defaultDurationExpanded,
+            onToggle: () => setState(
+              () => _defaultDurationExpanded = !_defaultDurationExpanded,
+            ),
+            child: _buildDefaultDurationSelector(),
+          ),
           const VGapLg(),
         ],
+      ),
+    );
+  }
+
+  Widget _buildDefaultDurationSelector() {
+    return DurationPresetSelector(
+      selectedMinutes: _defaultDurationMinutes,
+      onClear: () => setState(() => _defaultDurationMinutes = null),
+      onSelected: (minutes) => setState(
+        () => _defaultDurationMinutes =
+            _defaultDurationMinutes == minutes ? null : minutes,
       ),
     );
   }
@@ -594,64 +653,30 @@ class _AddActivityScreenState extends State<AddActivityScreen> with WidgetsBindi
       children: [
         _buildSectionLabel('ACTIVITY NAME', icon: Icons.edit_rounded),
         const VGapSm(),
-        TextField(
-          controller: _activityNameController,
-          focusNode: _focusNode,
-          autofocus: false,
-          style: GoogleFonts.outfit(
-            color: AppTheme.textPrimaryColor(context),
-            fontSize: 20,
-            fontWeight: FontWeight.w600,
-          ),
-          keyboardType: TextInputType.text,
-          maxLines: 1,
-          textInputAction: TextInputAction.done,
-          onSubmitted: (_) => _submit(),
-          decoration: InputDecoration(
-            hintText: 'Enter activity name...',
-            hintStyle: GoogleFonts.outfit(
-              color: AppTheme.hintColor(context),
-              fontSize: 20,
-              fontWeight: FontWeight.w500,
-            ),
-            contentPadding: const EdgeInsets.symmetric(vertical: 12),
-            filled: false,
-            border: UnderlineInputBorder(
-              borderSide: BorderSide(
-                color: AppTheme.inputBorderColor(context),
-                width: 1.5,
-              ),
-            ),
-            enabledBorder: UnderlineInputBorder(
-              borderSide: BorderSide(
-                color: AppTheme.inputBorderColor(context),
-                width: 1.5,
-              ),
-            ),
-            focusedBorder: UnderlineInputBorder(
-              borderSide: BorderSide(color: AppTheme.primaryColor, width: 2),
-            ),
-            prefixIcon: GestureDetector(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            GestureDetector(
               onTap: _pickIcon,
               onLongPress: _symbolValue != null
                   ? () => setState(() => _symbolValue = null)
                   : null,
               child: Container(
-                margin: const EdgeInsets.only(right: 12),
-                width: 44,
-                height: 44,
+                width: 46,
+                height: 46,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: AppTheme.subtleFillColor(context),
-                  borderRadius: BorderRadius.circular(12),
+                  shape: BoxShape.circle,
                   border: Border.all(
-                    color: AppTheme.borderColor(context).withValues(alpha: 0.5),
+                    color: AppTheme.borderColor(context).withValues(alpha: 0.6),
                   ),
                 ),
                 child: _symbolValue != null && _symbolValue!.isNotEmpty
-                    ? Text(
+                    ? HourLogLabelConfig.buildSymbol(
                         _symbolValue!,
-                        style: const TextStyle(fontSize: 22),
+                        size: 22,
+                        color: AppTheme.primaryAccentColor(context),
                       )
                     : Icon(
                         Icons.add_reaction_outlined,
@@ -660,11 +685,50 @@ class _AddActivityScreenState extends State<AddActivityScreen> with WidgetsBindi
                       ),
               ),
             ),
-            prefixIconConstraints: const BoxConstraints(
-              minWidth: 56,
-              minHeight: 44,
+            const HGapMd(),
+            Expanded(
+              child: TextField(
+                controller: _activityNameController,
+                focusNode: _focusNode,
+                autofocus: false,
+                style: GoogleFonts.outfit(
+                  color: AppTheme.textPrimaryColor(context),
+                  fontSize: 20,
+                  fontWeight: FontWeight.w600,
+                ),
+                keyboardType: TextInputType.text,
+                maxLines: 1,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _submit(),
+                decoration: InputDecoration(
+                  hintText: 'Enter activity name...',
+                  hintStyle: GoogleFonts.outfit(
+                    color: AppTheme.hintColor(context),
+                    fontSize: 20,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                  filled: false,
+                  border: UnderlineInputBorder(
+                    borderSide: BorderSide(
+                      color: AppTheme.inputBorderColor(context),
+                      width: 1.5,
+                    ),
+                  ),
+                  enabledBorder: UnderlineInputBorder(
+                    borderSide: BorderSide(
+                      color: AppTheme.inputBorderColor(context),
+                      width: 1.5,
+                    ),
+                  ),
+                  focusedBorder: UnderlineInputBorder(
+                    borderSide:
+                        BorderSide(color: AppTheme.primaryColor, width: 2),
+                  ),
+                ),
+              ),
             ),
-          ),
+          ],
         ),
       ],
     );
@@ -822,48 +886,50 @@ class _AddActivityScreenState extends State<AddActivityScreen> with WidgetsBindi
 
   Widget _buildTimePickerRow() {
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: _pickTime,
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          color: AppTheme.surface(context).withValues(alpha: 0.3),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: _scheduledTime != null
-                ? AppTheme.primaryColor.withValues(alpha: 0.4)
-                : AppTheme.borderColor(context),
-            width: 1,
-          ),
-        ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(
           children: [
             Icon(
               Icons.access_time_rounded,
-              color: _scheduledTime != null ? AppTheme.primaryAccentColor(context) : AppTheme.textSecondaryColor(context),
-              size: 20,
+              color: _scheduledTime != null
+                  ? AppTheme.primaryAccentColor(context)
+                  : AppTheme.textSecondaryColor(context),
+              size: 16,
             ),
             const HGapMd(),
-            Expanded(
-              child: Text(
-                _scheduledTime != null
-                    ? _formatTimeForDisplay(_scheduledTime!)
-                    : 'Set Time',
-                style: TextStyle(
-                  color: _scheduledTime != null ? AppTheme.textPrimaryColor(context) : AppTheme.textSecondaryColor(context),
-                  fontSize: 14,
-                ),
+            Text(
+              'REMIND ME AT',
+              style: TextStyle(
+                color: AppTheme.textPrimaryColor(context),
+                fontSize: 13.5,
+                fontWeight: FontWeight.w500,
               ),
             ),
-            if (_scheduledTime != null)
+            const Spacer(),
+            Text(
+              _scheduledTime != null
+                  ? _formatTimeForDisplay(_scheduledTime!)
+                  : 'Select time',
+              style: TextStyle(
+                color: AppTheme.primaryAccentColor(context),
+                fontSize: 13,
+                fontWeight: _scheduledTime != null ? FontWeight.w600 : FontWeight.normal,
+              ),
+            ),
+            if (_scheduledTime != null) ...[
+              const HGapXs(),
               GestureDetector(
                 onTap: () => setState(() => _scheduledTime = null),
                 child: Icon(
                   Icons.close_rounded,
                   color: AppTheme.textSecondaryColor(context).withValues(alpha: 0.6),
-                  size: 18,
+                  size: 16,
                 ),
               ),
+            ],
           ],
         ),
       ),
@@ -911,11 +977,9 @@ class _AddActivityScreenState extends State<AddActivityScreen> with WidgetsBindi
             Text(
               date != null ? DateFormat('MMM d, yyyy').format(date) : 'Select date',
               style: TextStyle(
-                color: date != null
-                    ? AppTheme.primaryAccentColor(context)
-                    : AppTheme.textSecondaryColor(context),
+                color: AppTheme.primaryAccentColor(context),
                 fontSize: 13,
-                fontWeight: date != null ? FontWeight.w600 : FontWeight.normal,
+                fontWeight: date != null ? FontWeight.w600 : FontWeight.w500,
               ),
             ),
             if (date != null) ...[
@@ -965,22 +1029,7 @@ class _AddActivityScreenState extends State<AddActivityScreen> with WidgetsBindi
   }
 
   Future<void> _pickSubTaskTime() async {
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: _subTaskTime ?? const TimeOfDay(hour: 8, minute: 0),
-      builder: (context, child) {
-        final currentTheme = Theme.of(context);
-        return Theme(
-          data: currentTheme.copyWith(
-            colorScheme: currentTheme.colorScheme.copyWith(
-              primary: AppTheme.primaryColor,
-              surface: AppTheme.surface(context),
-            ),
-          ),
-          child: child!,
-        );
-      },
-    );
+    final picked = await _showThemedTimePicker(_subTaskTime ?? const TimeOfDay(hour: 8, minute: 0));
     if (picked != null) {
       setState(() => _subTaskTime = picked);
     }
@@ -1001,13 +1050,16 @@ class _AddActivityScreenState extends State<AddActivityScreen> with WidgetsBindi
 
   Widget _buildTypeDescription() {
     String description;
+    IconData icon;
     switch (_trackingType) {
       case 'multiple':
         description = 'Multiple tracking is for activities that consist of a checklist of recurring sub-tasks that you complete individually throughout the day.';
+        icon = Icons.repeat_rounded;
         break;
       case 'single':
       default:
         description = 'Single tracking is for simple habits or daily tasks that you check off once a day (e.g., gym, reading).';
+        icon = Icons.bolt_rounded;
         break;
     }
 

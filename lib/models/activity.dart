@@ -33,6 +33,9 @@ class Activity {
   // Pomodoro focus duration (in minutes, default 25)
   final int focusDuration;
 
+  // Default duration (in minutes) used when logging hours for this activity
+  final int? defaultDurationMinutes;
+
   // Whether Pomodoro focus mode is enabled for this activity
   final bool isPomodoroFocusEnabled;
 
@@ -68,6 +71,7 @@ class Activity {
     this.points = 10,
     this.weight = 1.0,
     this.focusDuration = 25,
+    this.defaultDurationMinutes,
     this.isPomodoroFocusEnabled = false,
     this.pausedAt,
     this.resumeAt,
@@ -97,6 +101,7 @@ class Activity {
       'points': points,
       'weight': weight,
       'focusDuration': focusDuration,
+      'defaultDurationMinutes': defaultDurationMinutes,
       'isPomodoroFocusEnabled': isPomodoroFocusEnabled ? 1 : 0,
       'pausedAt': pausedAt != null ? DbUtils.dateToMs(pausedAt!) : null,
       'resumeAt': resumeAt != null ? DbUtils.dateToMs(resumeAt!) : null,
@@ -152,6 +157,7 @@ class Activity {
       points: (map['points'] as int?) ?? 10,
       weight: (map['weight'] as num?)?.toDouble() ?? 1.0,
       focusDuration: (map['focusDuration'] as num?)?.toInt() ?? 25,
+      defaultDurationMinutes: (map['defaultDurationMinutes'] as num?)?.toInt(),
       isPomodoroFocusEnabled: (map['isPomodoroFocusEnabled'] == 1 || map['isPomodoroFocusEnabled'] == true),
       pausedAt: DbUtils.msToDateNullable(map['pausedAt'] as int?),
       resumeAt: DbUtils.msToDateNullable(map['resumeAt'] as int?),
@@ -181,6 +187,7 @@ class Activity {
     int? points,
     double? weight,
     int? focusDuration,
+    int? defaultDurationMinutes,
     bool? isPomodoroFocusEnabled,
     DateTime? pausedAt,
     DateTime? resumeAt,
@@ -206,6 +213,7 @@ class Activity {
       points: points ?? this.points,
       weight: weight ?? this.weight,
       focusDuration: focusDuration ?? this.focusDuration,
+      defaultDurationMinutes: defaultDurationMinutes ?? this.defaultDurationMinutes,
       isPomodoroFocusEnabled: isPomodoroFocusEnabled ?? this.isPomodoroFocusEnabled,
       pausedAt: pausedAt ?? this.pausedAt,
       resumeAt: resumeAt ?? this.resumeAt,
@@ -236,6 +244,7 @@ class Activity {
       'points': points,
       'weight': weight,
       'focusDuration': focusDuration,
+      'defaultDurationMinutes': defaultDurationMinutes,
       'isPomodoroFocusEnabled': isPomodoroFocusEnabled,
       'pausedAt': pausedAt?.toIso8601String(),
       'resumeAt': resumeAt?.toIso8601String(),
@@ -266,6 +275,7 @@ class Activity {
       points: (json['points'] as num?)?.toInt() ?? 10,
       weight: (json['weight'] as num?)?.toDouble() ?? 1.0,
       focusDuration: (json['focusDuration'] as num?)?.toInt() ?? 25,
+      defaultDurationMinutes: (json['defaultDurationMinutes'] as num?)?.toInt(),
       isPomodoroFocusEnabled: json['isPomodoroFocusEnabled'] as bool? ?? false,
       pausedAt: json['pausedAt'] != null ? DateTime.parse(json['pausedAt'] as String) : null,
       resumeAt: json['resumeAt'] != null ? DateTime.parse(json['resumeAt'] as String) : null,

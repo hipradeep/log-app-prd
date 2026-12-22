@@ -58,6 +58,9 @@ class _ActivityGraphCardState extends State<ActivityGraphCard> {
   double _calculateDailyCompletion(DateTime date) {
     final day = DateTime(date.year, date.month, date.day);
 
+    // A skipped day takes precedence over any partial check-ins.
+    if (_isDaySkipped(day)) return 0.0;
+
     if (widget.activity.trackingType == 'single') {
       final dayCheckIns = widget.checkIns.where((c) => _isSameDay(c.timestamp, day) && c.checked && !c.skipped).toList();
       return dayCheckIns.isNotEmpty ? 1.0 : 0.0;
@@ -85,20 +88,7 @@ class _ActivityGraphCardState extends State<ActivityGraphCard> {
   // Check if a day was skipped
   bool _isDaySkipped(DateTime date) {
     final day = DateTime(date.year, date.month, date.day);
-    final hasSkipCheckIn = widget.checkIns.any((c) => _isSameDay(c.timestamp, day) && c.skipped);
-    if (hasSkipCheckIn) return true;
-    
-    if (widget.activity.skippable && _isScheduledDay(day)) {
-      final hasAnyCheckIn = widget.checkIns.any((c) => _isSameDay(c.timestamp, day) && c.checked);
-      if (!hasAnyCheckIn) {
-        if (widget.activity.trackingType == 'multiple') {
-          final task = widget.tasks.any((t) => _isSameDay(t.timestamp, day) && (t.checked || t.subTasks.any((st) => st.checked)));
-          return !task;
-        }
-        return true;
-      }
-    }
-    return false;
+    return widget.checkIns.any((c) => _isSameDay(c.timestamp, day) && c.skipped);
   }
 
   // Calculate current active streak
@@ -134,10 +124,10 @@ class _ActivityGraphCardState extends State<ActivityGraphCard> {
       final isCompleted = completion >= 0.99;
       final isSkipped = _isDaySkipped(day);
 
-      if (isCompleted) {
-        streak++;
-      } else if (isSkipped) {
+      if (isSkipped) {
         // preserve
+      } else if (isCompleted) {
+        streak++;
       } else {
         if (i == 1 && !todayCompletedOrSkipped) {
           return 0;

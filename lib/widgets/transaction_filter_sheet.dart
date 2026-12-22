@@ -371,35 +371,25 @@ class _QuickDateSelector extends StatelessWidget {
       physics: const BouncingScrollPhysics(),
       child: Row(
         children: [
-          _buildChip(context, '1 Month', '1m'),
-          const SizedBox(width: 8),
-          _buildChip(context, '3 Months', '3m'),
-          const SizedBox(width: 8),
-          _buildChip(context, '6 Months', '6m'),
+          _FilterChipItem(
+            label: '1 Month',
+            isSelected: selectedValue == '1m',
+            onTap: () => onSelect('1m'),
+          ),
+          const HGapSm(),
+          _FilterChipItem(
+            label: '3 Months',
+            isSelected: selectedValue == '3m',
+            onTap: () => onSelect('3m'),
+          ),
+          const HGapSm(),
+          _FilterChipItem(
+            label: '6 Months',
+            isSelected: selectedValue == '6m',
+            onTap: () => onSelect('6m'),
+          ),
         ],
       ),
-    );
-  }
-
-  Widget _buildChip(BuildContext context, String label, String value) {
-    final isSelected = selectedValue == value;
-    return ChoiceChip(
-      label: Text(label),
-      selected: isSelected,
-      onSelected: (_) => onSelect(value),
-      selectedColor: AppTheme.segmentedSelectedBgColor(context),
-      backgroundColor: AppTheme.surface(context).withValues(alpha: 0.35),
-      side: BorderSide(
-        color: isSelected ? AppTheme.primaryColor : AppTheme.borderColor(context),
-        width: 1.2,
-      ),
-      labelStyle: TextStyle(
-        color: isSelected ? AppTheme.primaryAccentColor(context) : AppTheme.textSecondaryColor(context),
-        fontSize: 11,
-        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-      ),
-      showCheckmark: false,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     );
   }
 }
@@ -479,36 +469,30 @@ class _TypeSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        _buildChip(context, 'All', 'all'),
+        Expanded(
+          child: _FilterChipItem(
+            label: 'All',
+            isSelected: selectedType == 'all',
+            onTap: () => onSelect('all'),
+          ),
+        ),
         const HGapSm(),
-        _buildChip(context, 'Debit', 'debit'),
+        Expanded(
+          child: _FilterChipItem(
+            label: 'Debit',
+            isSelected: selectedType == 'debit',
+            onTap: () => onSelect('debit'),
+          ),
+        ),
         const HGapSm(),
-        _buildChip(context, 'Credit', 'credit'),
+        Expanded(
+          child: _FilterChipItem(
+            label: 'Credit',
+            isSelected: selectedType == 'credit',
+            onTap: () => onSelect('credit'),
+          ),
+        ),
       ],
-    );
-  }
-
-  Widget _buildChip(BuildContext context, String label, String value) {
-    final isSelected = selectedType == value;
-    return Expanded(
-      child: ChoiceChip(
-        label: Center(child: Text(label)),
-        selected: isSelected,
-        onSelected: (_) => onSelect(value),
-        selectedColor: AppTheme.segmentedSelectedBgColor(context),
-        backgroundColor: AppTheme.surface(context).withValues(alpha: 0.35),
-        side: BorderSide(
-          color: isSelected ? AppTheme.primaryColor : AppTheme.borderColor(context),
-          width: 1.2,
-        ),
-        labelStyle: TextStyle(
-          color: isSelected ? AppTheme.primaryAccentColor(context) : AppTheme.textSecondaryColor(context),
-          fontSize: 12,
-          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-        ),
-        showCheckmark: false,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
     );
   }
 }
@@ -523,35 +507,76 @@ class _ValidationSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        _buildChip(context, 'All', 'all'),
+        Expanded(
+          child: _FilterChipItem(
+            label: 'All',
+            isSelected: selectedVal == 'all',
+            onTap: () => onSelect('all'),
+          ),
+        ),
         const HGapSm(),
-        _buildChip(context, 'Validated', 'validated'),
+        Expanded(
+          child: _FilterChipItem(
+            label: 'Validated',
+            isSelected: selectedVal == 'validated',
+            onTap: () => onSelect('validated'),
+          ),
+        ),
         const HGapSm(),
-        _buildChip(context, 'Pending', 'pending'),
+        Expanded(
+          child: _FilterChipItem(
+            label: 'Pending',
+            isSelected: selectedVal == 'pending',
+            onTap: () => onSelect('pending'),
+          ),
+        ),
       ],
     );
   }
+}
 
-  Widget _buildChip(BuildContext context, String label, String value) {
-    final isSelected = selectedVal == value;
-    return Expanded(
-      child: ChoiceChip(
-        label: Center(child: Text(label)),
-        selected: isSelected,
-        onSelected: (_) => onSelect(value),
-        selectedColor: AppTheme.segmentedSelectedBgColor(context),
-        backgroundColor: AppTheme.surface(context).withValues(alpha: 0.35),
-        side: BorderSide(
-          color: isSelected ? AppTheme.primaryColor : AppTheme.borderColor(context),
-          width: 1.2,
+class _FilterChipItem extends StatelessWidget {
+  final String label;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _FilterChipItem({
+    required this.label,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        height: 34,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: isSelected
+              ? AppTheme.segmentedSelectedBgColor(context)
+              : AppTheme.surface(context).withValues(alpha: 0.35),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isSelected ? AppTheme.primaryColor : AppTheme.borderColor(context),
+            width: 1.2,
+          ),
         ),
-        labelStyle: TextStyle(
-          color: isSelected ? AppTheme.primaryAccentColor(context) : AppTheme.textSecondaryColor(context),
-          fontSize: 12,
-          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: isSelected
+                ? AppTheme.primaryAccentColor(context)
+                : AppTheme.textSecondaryColor(context),
+            fontSize: 12,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+          ),
         ),
-        showCheckmark: false,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
   }

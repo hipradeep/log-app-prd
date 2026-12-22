@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter/services.dart';
 import 'theme/app_theme.dart';
 import 'screens/splash_screen.dart';
+import 'screens/main_navigation_screen.dart';
 import 'widgets/app_provider.dart';
 import 'controllers/theme_controller.dart';
 import 'controllers/cloud_backup_controller.dart';
@@ -16,6 +17,7 @@ import 'services/database_service.dart';
 import 'services/service_locator.dart';
 import 'services/activity_service.dart';
 import 'services/navigation_service.dart';
+import 'services/home_widget_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -39,7 +41,10 @@ void main() async {
   await HiveService.init();
   await DatabaseService.instance.database;
 
-  runApp(const MyApp());
+  // Peek a pending home-widget action so a tap can skip the splash.
+  final initialWidgetAction = await HomeWidgetService.peekInitialWidgetAction();
+
+  runApp(MyApp(skipSplash: initialWidgetAction != null));
 
   // Non-essential services initialization runs asynchronously in the background
   _initBackgroundServices();
@@ -80,7 +85,9 @@ void _initBackgroundServices() {
 }
 
 class MyApp extends StatefulWidget {
-  const MyApp({super.key});
+  final bool skipSplash;
+
+  const MyApp({super.key, this.skipSplash = false});
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -94,8 +101,10 @@ class _MyAppState extends State<MyApp> {
     super.initState();
     _themeController = ThemeController();
     _themeController.addListener(_onThemeChanged);
-    // Apply initial system UI style for dark default
-    _applySystemUiStyle(isDark: true);
+    _applySystemUiStyle(
+      isDark: WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+          Brightness.dark,
+    );
   }
 
   void _onThemeChanged() {
@@ -132,7 +141,9 @@ class _MyAppState extends State<MyApp> {
     // Resolve isDark dynamically based on the current theme type
     final resolvedBrightness = _themeController.themeType == AppThemeType.system
         ? MediaQuery.platformBrightnessOf(context)
-        : ((_themeController.themeType == AppThemeType.dark || _themeController.themeType == AppThemeType.orix || _themeController.themeType == AppThemeType.logo) ? Brightness.dark : Brightness.light);
+        : (_themeController.themeType == AppThemeType.dark
+            ? Brightness.dark
+            : Brightness.light);
 
     // Update activeThemeType dynamically
     if (_themeController.themeType == AppThemeType.system) {
@@ -153,7 +164,9 @@ class _MyAppState extends State<MyApp> {
         themeMode: _themeController.themeMode,
         theme: AppTheme.lightTheme,
         darkTheme: AppTheme.darkTheme,
-        home: const SplashScreen(),
+        home: widget.skipSplash
+            ? const MainNavigationScreen()
+            : const SplashScreen(),
       ),
     );
   }

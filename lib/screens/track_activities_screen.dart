@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../widgets/full_screen_page.dart';
+import '../widgets/app_bar_icon_button.dart';
 import '../widgets/app_spacers.dart';
 import 'add_activity_screen.dart';
 import 'activity_details_screen.dart';
@@ -48,20 +49,10 @@ class _TrackActivitiesScreenState extends State<TrackActivitiesScreen> {
             showBackButton: true,
             padding: EdgeInsets.zero,
             actions: [
-              GestureDetector(
+              AppBarIconButton(
+                icon: Icons.add,
+                tooltip: 'Add Activity',
                 onTap: _navigateToAddActivity,
-                child: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: AppTheme.borderColor(context),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.add,
-                    color: AppTheme.textPrimaryColor(context),
-                    size: 20,
-                  ),
-                ),
               ),
             ],
 
@@ -318,11 +309,11 @@ class _TrackActivitiesScreenState extends State<TrackActivitiesScreen> {
             DateTime? endDate,
             List<String> subTaskTemplates = const [],
             String? description,
-            bool skippable = false,
             bool reminderEnabled = true,
-            int points = 10,
             double weight = 1.0,
+            int points = 10,
             int focusDuration = 25,
+            int? defaultDurationMinutes,
             bool isPomodoroFocusEnabled = false,
             String? symbolType,
             String? symbolValue,
@@ -335,11 +326,11 @@ class _TrackActivitiesScreenState extends State<TrackActivitiesScreen> {
               endDate: endDate,
               subTaskTemplates: subTaskTemplates,
               description: description,
-              skippable: skippable,
               reminderEnabled: reminderEnabled,
-              points: points,
               weight: weight,
+              points: points,
               focusDuration: focusDuration,
+              defaultDurationMinutes: defaultDurationMinutes,
               isPomodoroFocusEnabled: isPomodoroFocusEnabled,
               symbolType: symbolType,
               symbolValue: symbolValue,
@@ -369,11 +360,11 @@ class _TrackActivitiesScreenState extends State<TrackActivitiesScreen> {
     DateTime? endDate,
     List<String> subTaskTemplates = const [],
     String? description,
-    bool skippable = false,
     bool reminderEnabled = true,
-    int points = 10,
     double weight = 1.0,
+    int points = 10,
     int focusDuration = 25,
+    int? defaultDurationMinutes,
     bool isPomodoroFocusEnabled = false,
     String? symbolType,
     String? symbolValue,
@@ -387,11 +378,11 @@ class _TrackActivitiesScreenState extends State<TrackActivitiesScreen> {
         endDate: endDate,
         subTaskTemplates: subTaskTemplates,
         description: description,
-        skippable: skippable,
         reminderEnabled: reminderEnabled,
-        points: points,
         weight: weight,
+        points: points,
         focusDuration: focusDuration,
+        defaultDurationMinutes: defaultDurationMinutes,
         isPomodoroFocusEnabled: isPomodoroFocusEnabled,
         symbolType: symbolType,
         symbolValue: symbolValue,
@@ -593,7 +584,7 @@ class ActivityCard extends StatelessWidget {
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
-                                if (isActive && activity.skippable) ...[ // Completed/Inactive: hide skippable arrow
+                                if (isActive) ...[ // Completed/Inactive: hide skippable arrow
                                   const HGapSm(),
                                   Icon(
                                     Icons.double_arrow_rounded,

@@ -422,17 +422,6 @@ class CacheService {
     await _writeCache(cache);
   }
 
-  Future<void> saveNotificationScannerEnabled(bool enabled) async {
-    final cache = await _readCache();
-    cache['notification_scanner_enabled'] = enabled;
-    await _writeCache(cache);
-  }
-
-  Future<bool> getNotificationScannerEnabled() async {
-    final cache = await _readCache();
-    return cache['notification_scanner_enabled'] as bool? ?? true;
-  }
-
   Future<void> savePomodoroReadyPreferences(Map<String, bool> preferences) async {
     final cache = await _readCache();
     cache['pomodoro_ready_preferences'] = preferences;
@@ -446,6 +435,65 @@ class CacheService {
       return raw.map((key, value) => MapEntry(key.toString(), value == true));
     }
     return {};
+  }
+
+  Future<void> saveHasSeenWelcome(bool seen) async {
+    final cache = await _readCache();
+    cache['has_seen_welcome'] = seen;
+    await _writeCache(cache);
+  }
+
+  Future<bool> getHasSeenWelcome() async {
+    final cache = await _readCache();
+    return cache['has_seen_welcome'] as bool? ?? false;
+  }
+
+  // ─── Hour log labels & counts ─────────────────────────────────────────────
+
+  Future<Map<String, int>> getHourLabelCounts() async {
+    final cache = await _readCache();
+    final raw = cache['hour_label_counts'];
+    if (raw is Map) {
+      return raw.map(
+        (key, value) => MapEntry(key.toString(), (value as num?)?.toInt() ?? 0),
+      );
+    }
+    return {};
+  }
+
+  Future<void> incrementHourLabelCount(String label) async {
+    final normalized = label.trim();
+    if (normalized.isEmpty) return;
+    final cache = await _readCache();
+    final raw = cache['hour_label_counts'];
+    final counts =
+        raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+    final existingKey = counts.keys.firstWhere(
+      (k) => k.toLowerCase() == normalized.toLowerCase(),
+      orElse: () => normalized,
+    );
+    final current = (counts[existingKey] as num?)?.toInt() ?? 0;
+    counts[existingKey] = current + 1;
+    cache['hour_label_counts'] = counts;
+    await _writeCache(cache);
+  }
+
+  Future<List<Map<String, dynamic>>> getHourLogLabels() async {
+    final cache = await _readCache();
+    final raw = cache['hour_log_labels'];
+    if (raw is List) {
+      return raw
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    }
+    return [];
+  }
+
+  Future<void> saveHourLogLabels(List<Map<String, dynamic>> labels) async {
+    final cache = await _readCache();
+    cache['hour_log_labels'] = labels;
+    await _writeCache(cache);
   }
 }
 

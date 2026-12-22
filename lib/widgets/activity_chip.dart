@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/activity.dart';
 import '../models/day_plan_item.dart';
+import '../screens/manage_labels_screen.dart';
 import '../theme/app_theme.dart';
 
 class ActivityChip extends StatefulWidget {
@@ -13,6 +14,8 @@ class ActivityChip extends StatefulWidget {
   final int? targetCountOverride;
   final bool? isCompletedOverride;
   final DayPlanPriority? priority;
+  final Color? pastelColor;
+  final bool isV2;
 
   const ActivityChip({
     super.key,
@@ -25,6 +28,8 @@ class ActivityChip extends StatefulWidget {
     this.targetCountOverride,
     this.isCompletedOverride,
     this.priority,
+    this.pastelColor,
+    this.isV2 = false,
   });
 
   @override
@@ -100,7 +105,12 @@ class _ActivityChipState extends State<ActivityChip>
 
     final Color accentColor = isSkipped
         ? AppTheme.warningColor
-        : (isCompleted ? AppTheme.successColor : typeColor);
+        : (isCompleted
+            ? AppTheme.successColor
+            : (widget.pastelColor ?? typeColor));
+    final bool isDark = AppTheme.isDarkMode(context);
+    final bool hasEmoji =
+        activity.symbolValue != null && activity.symbolValue!.isNotEmpty;
 
     Widget leadingIcon;
     if (isSelected && !isSkipped) {
@@ -172,77 +182,223 @@ class _ActivityChipState extends State<ActivityChip>
       );
     }
 
+    if (!widget.isV2) {
+      final Color v1Accent = isSkipped
+          ? AppTheme.warningColor
+          : (isCompleted ? AppTheme.successColor : typeColor);
+      return GestureDetector(
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: isSelected && !isSkipped
+                ? AppTheme.successColor.withValues(alpha: 0.15)
+                : typeColor.withValues(alpha: isCompleted || isSkipped ? 0.12 : 0.08),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isSelected && !isSkipped
+                  ? AppTheme.successColor.withValues(alpha: 0.4)
+                  : v1Accent.withValues(alpha: isCompleted || isSkipped ? 0.35 : 0.2),
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: isSelected && !isSkipped
+                    ? AppTheme.successColor.withValues(alpha: 0.2)
+                    : typeColor.withValues(alpha: isCompleted || isSkipped ? 0.15 : 0.06),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              leadingIcon,
+              const SizedBox(width: 8),
+              if (hasEmoji) ...[
+                HourLogLabelConfig.buildSymbol(
+                  activity.symbolValue!,
+                  size: 14,
+                  color: v1Accent,
+                ),
+                const SizedBox(width: 4),
+              ],
+              Text(
+                activity.name,
+                style: AppTheme.bodySmall.copyWith(
+                  color: isSkipped
+                      ? AppTheme.warningColor.withValues(alpha: 0.9)
+                      : (isSelected || isCompleted
+                          ? AppTheme.successColor.withValues(alpha: 0.9)
+                          : Theme.of(context).textTheme.bodyLarge?.color),
+                  fontWeight: FontWeight.w600,
+                  fontSize: 11,
+                  decoration: isSkipped ? TextDecoration.lineThrough : null,
+                ),
+              ),
+              if (isMultiple && !isSkipped) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: v1Accent.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    '$todayCount/$targetCount',
+                    style: TextStyle(
+                      color: v1Accent,
+                      fontSize: 9,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    final Color? priorityColor = widget.priority == null
+        ? null
+        : switch (widget.priority!) {
+            DayPlanPriority.high => AppTheme.errorColor,
+            DayPlanPriority.medium => AppTheme.warningColor,
+            DayPlanPriority.low => AppTheme.primaryColor,
+          };
+
     return GestureDetector(
       onTap: widget.onTap,
       onLongPress: widget.onLongPress,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 250),
+        duration: const Duration(milliseconds: 220),
         curve: Curves.easeOut,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        height: 62,
         decoration: BoxDecoration(
           color: isSelected && !isSkipped
-              ? AppTheme.successColor.withValues(alpha: 0.15)
-              : typeColor.withValues(alpha: isCompleted || isSkipped ? 0.12 : 0.08),
+              ? AppTheme.successColor.withValues(alpha: isDark ? 0.22 : 0.14)
+              : accentColor.withValues(
+                  alpha: isDark
+                      ? (isCompleted || isSkipped ? 0.18 : 0.13)
+                      : (isCompleted || isSkipped ? 0.12 : 0.085),
+                ),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: isSelected && !isSkipped
-                ? AppTheme.successColor.withValues(alpha: 0.4)
-                : accentColor.withValues(alpha: isCompleted || isSkipped ? 0.35 : 0.2),
+                ? AppTheme.successColor.withValues(alpha: 0.45)
+                : (isCompleted || isSkipped
+                    ? accentColor.withValues(alpha: 0.28)
+                    : Colors.transparent),
             width: 1,
           ),
-          boxShadow: [
-            BoxShadow(
-              color: isSelected && !isSkipped
-                  ? AppTheme.successColor.withValues(alpha: 0.2)
-                  : typeColor.withValues(alpha: isCompleted || isSkipped ? 0.15 : 0.06),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
+        child: Stack(
           children: [
-            leadingIcon,
-            const SizedBox(width: 8),
-            if (activity.symbolValue != null && activity.symbolValue!.isNotEmpty) ...[
-              Text(
-                activity.symbolValue!,
-                style: const TextStyle(fontSize: 13),
-              ),
-              const SizedBox(width: 4),
-            ],
-            Text(
-              activity.name,
-              style: AppTheme.bodySmall.copyWith(
-                color: isSkipped
-                    ? AppTheme.warningColor.withValues(alpha: 0.9)
-                    : (isSelected || isCompleted
-                        ? AppTheme.successColor.withValues(alpha: 0.9)
-                        : Theme.of(context).textTheme.bodyLarge?.color),
-                fontWeight: FontWeight.w600,
-                fontSize: 11,
-                decoration: isSkipped ? TextDecoration.lineThrough : null,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+              child: Center(
+                child: Row(
+                  children: [
+                    if (isSelected && !isSkipped)
+                      leadingIcon
+                    else if (hasEmoji)
+                      HourLogLabelConfig.buildSymbol(
+                        activity.symbolValue!,
+                        size: 22,
+                        color: accentColor,
+                      )
+                    else
+                      leadingIcon,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        activity.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.bodySmall.copyWith(
+                          color: isSkipped
+                              ? AppTheme.warningColor.withValues(alpha: 0.9)
+                              : (isSelected || isCompleted
+                                  ? AppTheme.successColor.withValues(alpha: 0.95)
+                                  : AppTheme.textPrimaryColor(context)),
+                          fontWeight: FontWeight.w500,
+                          fontSize: 12.5,
+                          height: 1.15,
+                          decoration:
+                              isSkipped ? TextDecoration.lineThrough : null,
+                        ),
+                      ),
+                    ),
+                    if (isMultiple && !isSkipped) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 5, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: accentColor.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          '$todayCount/$targetCount',
+                          style: TextStyle(
+                            color: accentColor,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ] else if (hasEmoji && isCompleted && !isSkipped) ...[
+                      const SizedBox(width: 6),
+                      Icon(
+                        Icons.check_circle_rounded,
+                        color: AppTheme.successColor,
+                        size: 16,
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
-            if (isMultiple && !isSkipped) ...[
-              const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                decoration: BoxDecoration(
-                  color: accentColor.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  '$todayCount/$targetCount',
-                  style: TextStyle(
-                    color: accentColor,
-                    fontSize: 9,
-                    fontWeight: FontWeight.bold,
+            Positioned(
+              right: 8,
+              bottom: 4,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (priorityColor != null && !isCompleted && !isSkipped) ...[
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: priorityColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  const Icon(
+                    Icons.star_rounded,
+                    size: 11,
+                    color: Colors.amber,
                   ),
-                ),
+                  const SizedBox(width: 2),
+                  Text(
+                    '${activity.points}',
+                    style: AppTheme.bodySmall.copyWith(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textSecondaryColor(context),
+                      height: 1.0,
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ],
         ),
       ),

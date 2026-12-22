@@ -58,16 +58,9 @@ class DataExportService {
   static Future<Map<String, dynamic>> exportAllToJson() async {
     final collections = <String, dynamic>{};
 
-    collections['budgets'] = await _tableRows('budgets');
-    collections['transactions'] = await _tableRows('transactions');
-    collections['activities'] = await _tableRows('activities');
-    collections['tasks'] = await _tableRows('tasks');
-    collections['checkins'] = await _tableRows('check_ins');
-    collections['pomodoro_sessions'] = await _tableRows('pomodoro_sessions');
-    collections['day_plans'] = await _tableRows('day_plans');
-    collections['profile'] = await _tableRows('user_profile');
-    collections['app_settings'] = await _tableRows('app_settings');
-    collections['sync_metadata'] = await _tableRows('sync_metadata');
+    for (final entry in _tableCollections.entries) {
+      collections[entry.key] = await _tableRows(entry.value);
+    }
     collections['notes'] = _hiveRows(HiveService.notesBox);
     collections['water_logs'] = _hiveRows(HiveService.waterLogsBox);
     collections['metadata'] = {
@@ -77,7 +70,7 @@ class DataExportService {
 
     return {
       'version': 1,
-      'schemaVersion': 7,
+      'schemaVersion': 9,
       'exportedAt': DateTime.now().toIso8601String(),
       'collections': collections,
     };
@@ -120,6 +113,12 @@ class DataExportService {
     'profile': 'user_profile',
     'app_settings': 'app_settings',
     'sync_metadata': 'sync_metadata',
+    'fasting_logs': 'fasting_entries',
+    'hour_logs': 'hour_log_entries',
+    'udhar_contacts': 'contacts',
+    'udhar_entries': 'udhar_entries',
+    'sticky_reminders': 'sticky_reminders',
+    'rules_secrets': 'rules_secrets',
   };
 
   static Future<void> clearAllData() async {

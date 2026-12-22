@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'add_budget_screen.dart';
+import 'udhar_screen.dart';
 import '../models/budget.dart';
-import '../services/budget_service.dart';
-import 'package:log/core/core_services.dart';
 import 'package:log/core/core_ui.dart';
 import '../controllers/budget_controller.dart';
 import '../widgets/transaction_filter_sheet.dart';
@@ -26,10 +25,14 @@ class BudgetScreen extends StatefulWidget {
   State<BudgetScreen> createState() => _BudgetScreenState();
 }
 
-class _BudgetScreenState extends State<BudgetScreen> {
+class _BudgetScreenState extends State<BudgetScreen>
+    with AutomaticKeepAliveClientMixin {
   static final DateFormat _rangeDateFormat = DateFormat('dd-MMM-yyyy');
-  static final DateFormat _txDateFormat = DateFormat('d MMM yyyy - h:mm a');
+  static final DateFormat _txDateFormat = DateFormat('d MMM • h:mm a');
   late BudgetController _controller;
+
+  @override
+  bool get wantKeepAlive => true;
   DateTime? _filterStartDate;
   DateTime? _filterEndDate;
   bool _hasCustomDateFilter = false;
@@ -45,15 +48,6 @@ class _BudgetScreenState extends State<BudgetScreen> {
     );
     _filterStartDate = DateTime.now().subtract(const Duration(days: 30));
     _filterEndDate = DateTime.now();
-
-    _initNotificationScannerService();
-  }
-
-  void _initNotificationScannerService() async {
-    final granted = await NotificationTransactionService.isPermissionGranted();
-    if (granted) {
-      await NotificationTransactionService.startService();
-    }
   }
 
   @override
@@ -72,6 +66,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     return AppProvider<BudgetController>(
       notifier: _controller,
       child: Stack(
@@ -92,8 +87,6 @@ class _BudgetScreenState extends State<BudgetScreen> {
                         _buildCalendarButton(context, selectedBudget),
                         const HGapSm(),
                         _buildProgressButton(context, selectedBudget),
-                        const HGapSm(),
-                        _buildScannerStatusButton(context, selectedBudget),
                       ],
                     );
                   },
@@ -157,7 +150,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
 
     if (_controller.errorMessage != null) {
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
         child: Center(
           child: Text(
             'Failed to load data:\n${_controller.errorMessage}',
@@ -193,8 +186,8 @@ class _BudgetScreenState extends State<BudgetScreen> {
       physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
       child: Padding(
         padding: EdgeInsets.only(
-          left: 24,
-          right: 24,
+          left: 20,
+          right: 20,
           bottom: bottomPadding + 100 + viewInsetsBottom,
         ),
         child: Column(
@@ -384,33 +377,19 @@ class _BudgetScreenState extends State<BudgetScreen> {
     final totalItems = activeBudgets.length + 1 + (hasInactive ? 1 : 0);
 
     return SizedBox(
-      height: 36,
+      height: 34,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: totalItems,
-        separatorBuilder: (_, __) => const HGapSm(),
+        separatorBuilder: (_, _) => const HGapSm(),
         itemBuilder: (context, index) {
           final allIndex = activeBudgets.length;
           if (index == allIndex) {
             final isSelected = controller.isAllSelected;
-            return ChoiceChip(
-              label: const Text('All Transactions'),
-              selected: isSelected,
-              onSelected: (_) => controller.updateSelectedBudgetId(BudgetController.allBudgetsId),
-              selectedColor: AppTheme.primaryColor.withValues(alpha: 0.2),
-              backgroundColor: AppTheme.surface(context).withValues(alpha: 0.4),
-              side: BorderSide(
-                color: isSelected
-                    ? AppTheme.primaryColor
-                    : AppTheme.primaryColor.withValues(alpha: 0.25),
-              ),
-              labelStyle: TextStyle(
-                color: isSelected ? AppTheme.primaryColor : AppTheme.textPrimaryColor(context),
-                fontSize: 12,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-              ),
-              visualDensity: VisualDensity.compact,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            return _BudgetTabChip(
+              label: 'All Transactions',
+              isSelected: isSelected,
+              onTap: () => controller.updateSelectedBudgetId(BudgetController.allBudgetsId),
             );
           }
 
@@ -473,42 +452,10 @@ class _BudgetScreenState extends State<BudgetScreen> {
                   );
                 }),
               ],
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? AppTheme.primaryColor.withValues(alpha: 0.2)
-                      : AppTheme.surface(context).withValues(alpha: 0.4),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: isSelected
-                        ? AppTheme.primaryColor
-                        : AppTheme.primaryColor.withValues(alpha: 0.25),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      selectedInactive?.name ?? 'Inactive',
-                      style: TextStyle(
-                        color: isSelected
-                            ? AppTheme.primaryColor
-                            : AppTheme.textSecondaryColor(context),
-                        fontSize: 12,
-                        fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                      ),
-                    ),
-                    const HGapXs(),
-                    Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: 16,
-                      color: isSelected
-                          ? AppTheme.primaryColor
-                          : AppTheme.textSecondaryColor(context),
-                    ),
-                  ],
-                ),
+              child: _BudgetTabChip(
+                label: selectedInactive?.name ?? 'Inactive',
+                isSelected: isSelected,
+                trailingIcon: Icons.keyboard_arrow_down_rounded,
               ),
             );
           }
@@ -517,26 +464,10 @@ class _BudgetScreenState extends State<BudgetScreen> {
           final isSelected = selectedId == budget.id ||
               (selectedId == null && controller.selectedBudget?.id == budget.id);
 
-          return ChoiceChip(
-            label: Text(budget.name),
-            selected: isSelected,
-            onSelected: (_) => controller.updateSelectedBudgetId(budget.id),
-            selectedColor: AppTheme.primaryColor.withValues(alpha: 0.2),
-            backgroundColor: AppTheme.surface(context).withValues(alpha: 0.4),
-            side: BorderSide(
-              color: isSelected
-                  ? AppTheme.primaryColor
-                  : AppTheme.primaryColor.withValues(alpha: 0.25),
-            ),
-            labelStyle: TextStyle(
-              color: isSelected
-                  ? AppTheme.primaryColor
-                  : AppTheme.textPrimaryColor(context),
-              fontSize: 12,
-              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-            ),
-            visualDensity: VisualDensity.compact,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          return _BudgetTabChip(
+            label: budget.name,
+            isSelected: isSelected,
+            onTap: () => controller.updateSelectedBudgetId(budget.id),
           );
         },
       ),
@@ -895,127 +826,19 @@ class _BudgetScreenState extends State<BudgetScreen> {
         final isGain = expense.amount < 0;
         final targetBudget = fixedBudget ?? budgetById[expense.budgetId];
 
-        return GestureDetector(
-          onTap: targetBudget != null ? () => _handleExpenseTap(targetBudget, expense) : null,
-          child: Container(
-            margin: const EdgeInsets.symmetric(vertical: 4),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: expense.isValidated ? AppTheme.surface(context).withValues(alpha: 0.5) : Colors.transparent,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: expense.isValidated
-                    ? AppTheme.borderColor(context)
-                    : AppTheme.warningColor.withValues(alpha: 0.35),
-                width: expense.isValidated ? 1.0 : 1.2,
-              ),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: iconColor.withValues(alpha: 0.15),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(iconData, color: iconColor, size: 16),
-                      ),
-                      const HGapMd(),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    expense.description.isNotEmpty
-                                        ? '$tagName | ${expense.description} [${expense.paymentMethod}]'
-                                        : '$tagName [${expense.paymentMethod}]',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: AppTheme.textPrimaryColor(context),
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ),
-                                if (!expense.isValidated) ...[
-                                  const HGapSm(),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                                    decoration: BoxDecoration(
-                                      color: AppTheme.warningColor.withValues(alpha: 0.15),
-                                      borderRadius: BorderRadius.circular(4),
-                                      border: Border.all(color: AppTheme.warningColor.withValues(alpha: 0.3)),
-                                    ),
-                                    child: const Text(
-                                      'Pending',
-                                      style: TextStyle(color: AppTheme.warningColor, fontSize: 8, fontWeight: FontWeight.bold),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                            const VGapXs(),
-                            Text(
-                              formattedDate,
-                              style: TextStyle(
-                                color: AppTheme.textSecondaryColor(context),
-                                fontSize: 10,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const HGapMd(),
-                Text(
-                  '${isGain ? '+' : '-'}₹${expense.amount.abs().toStringAsFixed(1)}',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: isGain ? AppTheme.successColor : AppTheme.errorColor,
-                    fontSize: 14,
-                  ),
-                ),
-              ],
-            ),
-          ),
+        return _CompactExpenseRow(
+          key: ValueKey(expense.id),
+          expense: expense,
+          tagName: tagName,
+          formattedDate: formattedDate,
+          iconColor: iconColor,
+          iconData: iconData,
+          isGain: isGain,
+          onTap: targetBudget != null
+              ? () => _handleExpenseTap(targetBudget, expense)
+              : null,
         );
       },
-    );
-  }
-
-  Widget _buildCardTag(IconData icon, String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-      decoration: BoxDecoration(
-        color: AppTheme.textPrimaryColor(context).withValues(alpha: 0.03),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            icon,
-            size: 10,
-            color: AppTheme.textSecondaryColor(context),
-          ),
-          const SizedBox(width: 4),
-          Text(
-            text,
-            style: TextStyle(
-              fontSize: 9,
-              color: AppTheme.textSecondaryColor(context),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -1168,41 +991,38 @@ class _BudgetScreenState extends State<BudgetScreen> {
     );
   }
 
-  Widget _buildProgressButton(BuildContext context, Budget? budget) {
-    if (budget == null) return const SizedBox.shrink();
-    final controller = AppProvider.watch<BudgetController>(context);
-    final total = budget.limit;
-    final spent = budget.spentForCurrentPeriod(controller.transactions);
-    final percent = total > 0 ? (spent / total).clamp(0.0, 1.0) : 0.0;
-    final isOver = budget.isOverBudget(controller.transactions);
-    final isActive = budget.isActive;
+  void _openUdhar(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const UdharScreen()),
+    );
+  }
 
-    final Color statusColor = !isActive
-        ? AppTheme.successColor
-        : (isOver 
-            ? AppTheme.errorColor 
-            : (percent >= 0.7 ? AppTheme.warningColor : AppTheme.primaryColor));
+  Widget _buildProgressButton(BuildContext context, Budget? budget) {
+    Color statusColor = AppTheme.primaryColor;
+    String tooltip = 'Udhar';
+
+    if (budget != null) {
+      final controller = AppProvider.watch<BudgetController>(context);
+      final total = budget.limit;
+      final spent = budget.spentForCurrentPeriod(controller.transactions);
+      final percent = total > 0 ? (spent / total).clamp(0.0, 1.0) : 0.0;
+      final isOver = budget.isOverBudget(controller.transactions);
+      final isActive = budget.isActive;
+
+      statusColor = !isActive
+          ? AppTheme.successColor
+          : (isOver
+              ? AppTheme.errorColor
+              : (percent >= 0.7 ? AppTheme.warningColor : AppTheme.primaryColor));
+
+      tooltip =
+          'Udhar · ₹${spent.toStringAsFixed(1)}/₹${total.toStringAsFixed(1)} spent (${(percent * 100).toStringAsFixed(0)}%)';
+    }
 
     return Tooltip(
-      message: 'Progress: ₹${spent.toStringAsFixed(1)}/₹${total.toStringAsFixed(1)} spent (${(percent * 100).toStringAsFixed(0)}%)',
+      message: tooltip,
       child: GestureDetector(
-        onTap: () {
-          ScaffoldMessenger.of(context).clearSnackBars();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Budget Progress: ₹${spent.toStringAsFixed(1)} of ₹${total.toStringAsFixed(1)} spent (${(percent * 100).toStringAsFixed(0)}%)',
-                style: TextStyle(
-                  color: AppTheme.textPrimaryColor(context),
-                ),
-              ),
-              backgroundColor: AppTheme.surface(context),
-              behavior: SnackBarBehavior.floating,
-              duration: const Duration(seconds: 3),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-          );
-        },
+        onTap: () => _openUdhar(context),
         child: Container(
           width: 34,
           height: 34,
@@ -1215,115 +1035,15 @@ class _BudgetScreenState extends State<BudgetScreen> {
             ),
           ),
           child: Center(
-            child: SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(
-                value: percent,
-                strokeWidth: 2.5,
-                backgroundColor: AppTheme.textPrimaryColor(context).withValues(alpha: 0.1),
-                valueColor: AlwaysStoppedAnimation<Color>(statusColor),
-              ),
+            child: Icon(
+              Icons.handshake_outlined,
+              size: 18,
+              color: statusColor,
             ),
           ),
         ),
       ),
     );
-  }
-
-  Widget _buildScannerStatusButton(BuildContext context, Budget? budget) {
-    return Tooltip(
-      message: 'Notification Scanner Settings',
-      child: GestureDetector(
-        onTap: _handleNotificationScannerSetup,
-        child: Container(
-          width: 34,
-          height: 34,
-          decoration: BoxDecoration(
-            color: AppTheme.primaryColor.withValues(alpha: 0.15),
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: AppTheme.primaryColor.withValues(alpha: 0.25),
-              width: 1,
-            ),
-          ),
-          child: Icon(
-            Icons.notifications_active_rounded,
-            color: AppTheme.primaryAccentColor(context),
-            size: 16,
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _handleNotificationScannerSetup() async {
-    final hasPermission = await NotificationTransactionService.isPermissionGranted();
-    if (!mounted) return;
-
-    if (!hasPermission) {
-      showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-          backgroundColor: AppTheme.surface(context),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(
-            'Notification Scanner Access',
-            style: TextStyle(
-              color: AppTheme.textPrimaryColor(context),
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          content: Text(
-            'LOG requires Notification Access to automatically scan and import transaction alerts from banking and UPI apps in real time. Your messages are parsed locally on your device.',
-            style: TextStyle(
-              color: AppTheme.textSecondaryColor(context),
-              fontSize: 13,
-              height: 1.4,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: _handleDismissSetupDialog,
-              child: Text(
-                'Cancel',
-                style: TextStyle(
-                  color: AppTheme.textSecondaryColor(context),
-                ),
-              ),
-            ),
-            TextButton(
-              onPressed: _handleEnableScannerAccess,
-              child: Text(
-                'Enable Access',
-                style: TextStyle(
-                  color: AppTheme.primaryAccentColor(context),
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    } else {
-      await NotificationTransactionService.startService();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Notification transaction scanner is running in the background.'),
-          backgroundColor: AppTheme.successColor,
-        ),
-      );
-    }
-  }
-
-  void _handleDismissSetupDialog() {
-    Navigator.pop(context);
-  }
-
-  void _handleEnableScannerAccess() async {
-    Navigator.pop(context);
-    await NotificationTransactionService.requestPermission();
   }
 
   void _showCategoryBreakdownSheet(Budget budget, List<Transaction> transactions) {
@@ -1478,5 +1198,215 @@ class _BudgetScreenState extends State<BudgetScreen> {
       if (key.contains(entry.key)) return entry.value;
     }
     return AppTheme.primaryColor;
+  }
+}
+
+class _BudgetTabChip extends StatelessWidget {
+  final String label;
+  final bool isSelected;
+  final IconData? trailingIcon;
+  final VoidCallback? onTap;
+
+  const _BudgetTabChip({
+    required this.label,
+    required this.isSelected,
+    this.trailingIcon,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final content = Container(
+      height: 34,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: isSelected
+            ? AppTheme.primaryColor.withValues(alpha: 0.2)
+            : AppTheme.surface(context).withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isSelected
+              ? AppTheme.primaryColor
+              : AppTheme.primaryColor.withValues(alpha: 0.25),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              color: isSelected
+                  ? AppTheme.primaryColor
+                  : AppTheme.textPrimaryColor(context),
+              fontSize: 12,
+              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+            ),
+          ),
+          if (trailingIcon != null) ...[
+            const HGapXs(),
+            Icon(
+              trailingIcon,
+              size: 16,
+              color: isSelected
+                  ? AppTheme.primaryColor
+                  : AppTheme.textSecondaryColor(context),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    if (onTap == null) return content;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: content,
+    );
+  }
+}
+
+class _CompactExpenseRow extends StatelessWidget {
+  final Transaction expense;
+  final String tagName;
+  final String formattedDate;
+  final Color iconColor;
+  final IconData iconData;
+  final bool isGain;
+  final VoidCallback? onTap;
+
+  const _CompactExpenseRow({
+    super.key,
+    required this.expense,
+    required this.tagName,
+    required this.formattedDate,
+    required this.iconColor,
+    required this.iconData,
+    required this.isGain,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final title = expense.description.isNotEmpty
+        ? '$tagName · ${expense.description}'
+        : tagName;
+    final subtitle = '${expense.paymentMethod}  •  $formattedDate';
+
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 8.0),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(AppTheme.defaultBorderRadius),
+            child: Ink(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppTheme.surface(context),
+                borderRadius: BorderRadius.circular(AppTheme.defaultBorderRadius),
+                border: Border.all(
+                  color: expense.isValidated
+                      ? AppTheme.borderColor(context)
+                      : AppTheme.warningColor.withValues(alpha: 0.35),
+                  width: expense.isValidated ? 1.0 : 1.2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppTheme.shadowColor(context),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: iconColor.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(iconData, color: iconColor, size: 17),
+                  ),
+                  const HGapMd(),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.bodyMedium.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.textPrimaryColor(context),
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                            ),
+                            if (!expense.isValidated) ...[
+                              const HGapXs(),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.warningColor.withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: const Text(
+                                  'Pending',
+                                  style: TextStyle(
+                                    color: AppTheme.warningColor,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const VGapXs(),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTheme.bodySmall.copyWith(
+                            color: AppTheme.textSecondaryColor(context),
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const HGapSm(),
+                  Text(
+                    '${isGain ? '+' : '-'}₹${expense.amount.abs().toStringAsFixed(1)}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: isGain ? AppTheme.successColor : AppTheme.errorColor,
+                      fontSize: 13.5,
+                    ),
+                  ),
+                  const HGapXs(),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 16,
+                    color: AppTheme.textSecondaryColor(context),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

@@ -147,6 +147,7 @@ class ActivityService {
     int points = 10,
     double weight = 1.0,
     int focusDuration = 25,
+    int? defaultDurationMinutes,
     bool isPomodoroFocusEnabled = false,
   }) async {
     final db = await (await _db).database;
@@ -174,6 +175,7 @@ class ActivityService {
       points: points,
       weight: weight,
       focusDuration: focusDuration,
+      defaultDurationMinutes: defaultDurationMinutes,
       isPomodoroFocusEnabled: isPomodoroFocusEnabled,
     );
 
@@ -249,6 +251,7 @@ class ActivityService {
     int? points,
     double? weight,
     int? focusDuration,
+    int? defaultDurationMinutes,
     bool? isPomodoroFocusEnabled,
     String? symbolType,
     String? symbolValue,
@@ -270,6 +273,7 @@ class ActivityService {
     if (points != null) updates['points'] = points;
     if (weight != null) updates['weight'] = weight;
     if (focusDuration != null) updates['focusDuration'] = focusDuration;
+    if (defaultDurationMinutes != null) updates['defaultDurationMinutes'] = defaultDurationMinutes;
     if (isPomodoroFocusEnabled != null) updates['isPomodoroFocusEnabled'] = isPomodoroFocusEnabled ? 1 : 0;
     if (symbolType != null) updates['symbolType'] = symbolType;
     if (symbolValue != null) updates['symbolValue'] = symbolValue;
@@ -404,6 +408,19 @@ class ActivityService {
     return _pollStream(() => _queryTasks(since: cutoff));
   }
 
+  Stream<List<Task>> getTasksStreamForRange(DateTime start, DateTime end) =>
+      _pollStream(() => getTasksForRange(start, end));
+
+  Future<List<Task>> getTasksForRange(DateTime start, DateTime end) async {
+    final db = await (await _db).database;
+    final rows = await db.query(
+      'tasks',
+      where: 'timestamp >= ? AND timestamp < ?',
+      whereArgs: [start.millisecondsSinceEpoch, end.millisecondsSinceEpoch],
+    );
+    return rows.map((r) => Task.fromMap(r['id'] as String, r)).toList();
+  }
+
   Stream<List<Task>> getTasksStream() =>
       _pollStream(() => _queryTasks());
 
@@ -490,9 +507,9 @@ class ActivityService {
     await db.update('tasks', task.toMap(), where: 'id = ?', whereArgs: [task.id]);
 
     if (task.checked) {
-      await _upsertCheckIn(db, task.activityId, task.taskName, DateTime.now());
+      await _upsertCheckIn(db, task.activityId, task.taskName, _nowOnDay(task.timestamp));
     } else {
-      await _deleteCheckInsForSubTask(db, task.activityId, task.taskName);
+      await _deleteCheckInsForSubTask(db, task.activityId, task.taskName, task.timestamp);
     }
     DatabaseService.instance.notifyDataChanged('tasks');
   }
@@ -511,9 +528,9 @@ class ActivityService {
     );
 
     if (checked) {
-      await _upsertCheckIn(db, task.activityId, task.taskName, DateTime.now());
+      await _upsertCheckIn(db, task.activityId, task.taskName, _nowOnDay(task.timestamp));
     } else {
-      await _deleteCheckInsForSubTask(db, task.activityId, task.taskName);
+      await _deleteCheckInsForSubTask(db, task.activityId, task.taskName, task.timestamp);
     }
     DatabaseService.instance.notifyDataChanged('tasks');
   }
@@ -525,7 +542,7 @@ class ActivityService {
 
     final task = Task.fromMap(rows.first['id'] as String, rows.first);
     await db.delete('tasks', where: 'id = ?', whereArgs: [id]);
-    await _deleteCheckInsForSubTask(db, task.activityId, task.taskName);
+    await _deleteCheckInsForSubTask(db, task.activityId, task.taskName, task.timestamp);
     DatabaseService.instance.notifyDataChanged('tasks');
   }
 
@@ -572,30 +589,51 @@ class ActivityService {
     await db.insert('tasks', map);
   }
 
+  DateTime _nowOnDay(DateTime day) {
+    final now = DateTime.now();
+    return DateTime(day.year, day.month, day.day, now.hour, now.minute, now.second);
+  }
+
+  int _dayStartMs(DateTime day) =>
+      DateTime(day.year, day.month, day.day).millisecondsSinceEpoch;
+
+  int _dayEndMs(DateTime day) =>
+      DateTime(day.year, day.month, day.day).add(const Duration(days: 1)).millisecondsSinceEpoch;
+
   Future<void> _upsertCheckIn(dynamic db, String activityId, String subTaskName, DateTime ts) async {
     final existing = await db.query(
       'check_ins',
-      where: 'activityId = ? AND subTaskName = ?',
-      whereArgs: [activityId, subTaskName],
+      where: 'activityId = ? AND subTaskName = ? AND timestamp >= ? AND timestamp < ?',
+      whereArgs: [activityId, subTaskName, _dayStartMs(ts), _dayEndMs(ts)],
       limit: 1,
     );
     if (existing.isEmpty) {
+      final activityRows = await db.query(
+        'activities',
+        where: 'id = ?',
+        whereArgs: [activityId],
+        limit: 1,
+      );
+      final activityData = activityRows.isNotEmpty ? activityRows.first : null;
       final checkIn = CheckIn(
         id: IdUtils.generateId(),
         activityId: activityId,
         timestamp: ts,
         checked: true,
         subTaskName: subTaskName,
+        pointsAwarded: (activityData?['points'] as num?)?.toDouble(),
+        activityName: activityData?['name'] as String?,
+        symbol: activityData?['symbolValue'] as String?,
       );
       await db.insert('check_ins', checkIn.toMap());
     }
   }
 
-  Future<void> _deleteCheckInsForSubTask(dynamic db, String activityId, String subTaskName) async {
+  Future<void> _deleteCheckInsForSubTask(dynamic db, String activityId, String subTaskName, DateTime day) async {
     await db.delete(
       'check_ins',
-      where: 'activityId = ? AND subTaskName = ?',
-      whereArgs: [activityId, subTaskName],
+      where: 'activityId = ? AND subTaskName = ? AND timestamp >= ? AND timestamp < ?',
+      whereArgs: [activityId, subTaskName, _dayStartMs(day), _dayEndMs(day)],
     );
   }
 

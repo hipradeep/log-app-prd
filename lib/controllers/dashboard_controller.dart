@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:intl/intl.dart';
+import 'calendar_scheduler_controller.dart';
 import '../models/activity.dart';
 import '../models/check_in.dart';
 import '../models/day_plan_item.dart';
@@ -7,9 +9,11 @@ import '../models/task.dart';
 import '../services/activity_service.dart';
 import '../services/check_in_service.dart';
 import '../services/day_plan_service.dart';
+import '../services/home_widget_service.dart';
 import '../services/service_locator.dart';
 
 class DashboardController extends ChangeNotifier {
+  static final DateFormat _widgetTimeFormat = DateFormat('h:mm a');
   final ActivityService _activityService;
   final CheckInService _checkInService;
   final DayPlanService _dayPlanService = DayPlanService();
@@ -255,9 +259,69 @@ class DashboardController extends ChangeNotifier {
     
     if (_activitiesLoaded && _checkInsLoaded && _tasksLoaded) {
       _isLoading = false;
+      _syncHomeWidget(pending, now, getSortingTime);
     }
     _errorMessage = null;
     notifyListeners();
+  }
+
+  void _syncHomeWidget(
+    List<Activity> pending,
+    DateTime now,
+    String? Function(Activity) getSortingTime,
+  ) {
+    final List<Activity> dueNow = [];
+    final List<({Activity activity, DateTime start})> upcoming = [];
+
+    for (final activity in pending) {
+      final timeStr = getSortingTime(activity)?.trim();
+      if (timeStr == null || timeStr.isEmpty || timeStr.toLowerCase() == 'null') {
+        dueNow.add(activity);
+        continue;
+      }
+      final parsed = TimeParser.parseTimeRange(timeStr);
+      final startAt = DateTime(
+        now.year,
+        now.month,
+        now.day,
+        parsed.start.hour,
+        parsed.start.minute,
+      );
+      if (!now.isBefore(startAt)) {
+        dueNow.add(activity);
+      } else {
+        upcoming.add((activity: activity, start: startAt));
+      }
+    }
+
+    upcoming.sort((a, b) => a.start.compareTo(b.start));
+
+    final topDue = dueNow.isNotEmpty ? dueNow.first : null;
+    final nextUp = upcoming.isNotEmpty ? upcoming.first : null;
+
+    String activityTimeLabel = '';
+    if (topDue != null) {
+      final timeStr = getSortingTime(topDue)?.trim();
+      if (timeStr != null && timeStr.isNotEmpty && timeStr.toLowerCase() != 'null') {
+        final parsed = TimeParser.parseTimeRange(timeStr);
+        final startAt = DateTime(now.year, now.month, now.day, parsed.start.hour, parsed.start.minute);
+        activityTimeLabel = _widgetTimeFormat.format(startAt);
+      }
+    }
+
+    HomeWidgetService.updatePendingActivity(
+      id: topDue?.id ?? '',
+      name: topDue?.name ?? '',
+      symbol: topDue?.symbolValue ?? '',
+      activityTimeLabel: activityTimeLabel,
+      pendingCount: dueNow.length,
+      nextId: nextUp?.activity.id ?? '',
+      nextName: nextUp?.activity.name ?? '',
+      nextSymbol: nextUp?.activity.symbolValue ?? '',
+      nextTimeLabel: nextUp != null ? _widgetTimeFormat.format(nextUp.start) : '',
+      nextDueAtMs: nextUp != null ? nextUp.start.millisecondsSinceEpoch : 0,
+      upcomingCount: upcoming.length,
+    );
   }
 
   Future<void> logWater() async {

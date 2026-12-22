@@ -8,6 +8,8 @@ import '../widgets/app_spacers.dart';
 import '../widgets/app_provider.dart';
 import '../widgets/edit_profile_sheet.dart';
 import '../widgets/cloud_backup_sheet.dart';
+import '../services/google_auth_service.dart';
+import '../services/service_locator.dart';
 import '../controllers/settings_controller.dart';
 import '../controllers/theme_controller.dart';
 import 'dashboard_screen.dart';
@@ -18,8 +20,10 @@ import 'manage_budget_screen.dart';
 import 'manage_quick_actions_screen.dart';
 import 'track_activities_screen.dart';
 import 'log_screen.dart';
-import 'crash_log_screen.dart';
 import 'water_log_screen.dart';
+import 'fasting_screen.dart';
+import 'hour_log_screen.dart';
+import 'manage_labels_screen.dart';
 import 'theme_selection_screen.dart';
 
 class MainNavigationScreen extends StatefulWidget {
@@ -36,6 +40,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   DateTime? _lastBackPressTime;
   late final SettingsController _settingsController;
   StreamSubscription<void>? _cacheResetSub;
+  StreamSubscription<dynamic>? _authSub;
 
   final List<Widget> _screens = [
     DashboardScreen(),
@@ -72,11 +77,17 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         });
       }
     });
+    if (getIt.isRegistered<GoogleAuthService>()) {
+      _authSub = getIt<GoogleAuthService>().onCurrentUserChanged.listen((_) {
+        if (mounted) setState(() {});
+      });
+    }
   }
 
   @override
   void dispose() {
     _cacheResetSub?.cancel();
+    _authSub?.cancel();
     _settingsController.dispose();
     super.dispose();
   }
@@ -249,6 +260,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   Widget _buildProfileDrawer(BuildContext context) {
     final controller = _settingsController;
     final themeController = AppProvider.watch<ThemeController>(context);
+    final isLoggedIn = getIt.isRegistered<GoogleAuthService>() &&
+        getIt<GoogleAuthService>().isSignedIn;
 
     return Drawer(
       width: 320,
@@ -283,6 +296,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                 ),
               ),
               _buildDrawerProfileCard(context, controller),
+              if (!isLoggedIn) ...[
+                const VGapSm(),
+                _buildGoogleBackupPrompt(context),
+              ],
               const VGapMd(),
               Expanded(
                 child: SingleChildScrollView(
@@ -291,82 +308,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _buildDrawerSectionTitle(context, 'Account'),
+                      _buildDrawerSectionTitle(context, 'Tools'),
                       _buildDrawerSectionCard(
                         context,
                         children: [
-                          _buildDrawerItem(
-                            context,
-                            icon: Icons.person_outline_rounded,
-                            title: 'Manage Profile',
-                            onTap: () {
-                              Navigator.pop(context);
-                              _showEditProfileSheet(context, controller);
-                            },
-                          ),
-                          _buildDrawerDivider(context),
-                          _buildDrawerItem(
-                            context,
-                            icon: Icons.notifications_none_rounded,
-                            title: 'Notifications',
-                            onTap: () {
-                              Navigator.pop(context);
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => ManageNotificationScreen(controller: controller),
-                                ),
-                              );
-                            },
-                          ),
-                          _buildDrawerDivider(context),
-                          _buildDrawerItem(
-                            context,
-                            icon: Icons.language_rounded,
-                            title: 'Language',
-                            trailingText: 'English',
-                            onTap: () {
-                              _showComingSoonSnackBar(context, 'Language');
-                            },
-                          ),
-                        ],
-                      ),
-                      const VGapMd(),
-                      _buildDrawerSectionTitle(context, 'Preferences'),
-                      _buildDrawerSectionCard(
-                        context,
-                        children: [
-                          _buildDrawerItem(
-                            context,
-                            icon: Icons.palette_outlined,
-                            title: 'Theme',
-                            trailingText: _getThemeTypeName(themeController.themeType),
-                            onTap: () {
-                              Navigator.pop(context);
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => const ThemeSelectionScreen(),
-                                ),
-                              );
-                            },
-                          ),
-                          _buildDrawerDivider(context),
-                          _buildDrawerItem(
-                            context,
-                            icon: Icons.local_drink_rounded,
-                            title: 'Water Log',
-                            onTap: () {
-                              Navigator.pop(context);
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => const WaterLogScreen(),
-                                ),
-                              );
-                            },
-                          ),
-                          _buildDrawerDivider(context),
                           _buildDrawerItem(
                             context,
                             icon: Icons.check_circle_outline_rounded,
@@ -392,6 +337,51 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                                 context,
                                 MaterialPageRoute(
                                   builder: (context) => const ManageBudgetScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                          _buildDrawerDivider(context),
+                          _buildDrawerItem(
+                            context,
+                            icon: Icons.local_drink_rounded,
+                            title: 'Water Log',
+                            onTap: () {
+                              Navigator.pop(context);
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => const WaterLogScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                          _buildDrawerDivider(context),
+                          _buildDrawerItem(
+                            context,
+                            icon: Icons.timelapse_rounded,
+                            title: 'Fasting',
+                            onTap: () {
+                              Navigator.pop(context);
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => const FastingScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                          _buildDrawerDivider(context),
+                          _buildDrawerItem(
+                            context,
+                            icon: Icons.hourglass_bottom_rounded,
+                            title: 'Hour Log',
+                            onTap: () {
+                              Navigator.pop(context);
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => const HourLogScreen(),
                                 ),
                               );
                             },
@@ -429,7 +419,59 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                         ],
                       ),
                       const VGapMd(),
-                      _buildDrawerSectionTitle(context, 'Support & Data'),
+                      _buildDrawerSectionTitle(context, 'Preferences'),
+                      _buildDrawerSectionCard(
+                        context,
+                        children: [
+                          _buildDrawerItem(
+                            context,
+                            icon: Icons.palette_outlined,
+                            title: 'Theme',
+                            trailingText: _getThemeTypeName(themeController.themeType),
+                            onTap: () {
+                              Navigator.pop(context);
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => const ThemeSelectionScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                          _buildDrawerDivider(context),
+                          _buildDrawerItem(
+                            context,
+                            icon: Icons.label_outline_rounded,
+                            title: 'Manage Labels',
+                            onTap: () {
+                              Navigator.pop(context);
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => const ManageLabelsScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                          _buildDrawerDivider(context),
+                          _buildDrawerItem(
+                            context,
+                            icon: Icons.notifications_none_rounded,
+                            title: 'Notifications',
+                            onTap: () {
+                              Navigator.pop(context);
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => ManageNotificationScreen(controller: controller),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                      const VGapMd(),
+                      _buildDrawerSectionTitle(context, 'Data & Backup'),
                       _buildDrawerSectionCard(
                         context,
                         children: [
@@ -443,23 +485,26 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                             },
                           ),
                           _buildDrawerDivider(context),
-                          _buildDrawerItem(
-                            context,
-                            icon: Icons.download_rounded,
-                            title: 'Download All Data',
-                            onTap: () {
-                              _downloadAllData(context);
-                            },
-                          ),
-                          _buildDrawerDivider(context),
-                          _buildDrawerItem(
-                            context,
-                            icon: Icons.upload_file_rounded,
-                            title: 'Restore Backup',
-                            onTap: () {
-                              _restoreAllData(context);
-                            },
-                          ),
+                          if (isLoggedIn) ...[
+                            _buildDrawerItem(
+                              context,
+                              icon: Icons.download_rounded,
+                              title: 'Download All Data',
+                              onTap: () {
+                                _downloadAllData(context);
+                              },
+                            ),
+                            _buildDrawerDivider(context),
+                            _buildDrawerItem(
+                              context,
+                              icon: Icons.upload_file_rounded,
+                              title: 'Restore Backup',
+                              onTap: () {
+                                _restoreAllData(context);
+                              },
+                            ),
+                            _buildDrawerDivider(context),
+                          ],
                           _buildDrawerItem(
                             context,
                             icon: Icons.delete_outline_rounded,
@@ -468,22 +513,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                               _resetCache(context, controller);
                             },
                           ),
-                          _buildDrawerDivider(context),
-                          _buildDrawerItem(
-                            context,
-                            icon: Icons.bug_report_outlined,
-                            title: 'Local Crash Logs',
-                            onTap: () {
-                              Navigator.pop(context);
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => const CrashLogScreen(),
-                                ),
-                              );
-                            },
-                          ),
-                          _buildDrawerDivider(context),
+                        ],
+                      ),
+                      const VGapMd(),
+                      _buildDrawerSectionTitle(context, 'Support'),
+                      _buildDrawerSectionCard(
+                        context,
+                        children: [
                           _buildDrawerItem(
                             context,
                             icon: Icons.info_outline_rounded,
@@ -523,8 +559,80 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     );
   }
 
+  Widget _buildGoogleBackupPrompt(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: GestureDetector(
+        onTap: () {
+          Navigator.pop(context);
+          CloudBackupSheet.show(context);
+        },
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppTheme.primaryColor.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: AppTheme.primaryColor.withValues(alpha: 0.25),
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryColor.withValues(alpha: 0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.cloud_upload_outlined,
+                  size: 20,
+                  color: AppTheme.primaryAccentColor(context),
+                ),
+              ),
+              const HGapSm(),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Enable Backup',
+                      style: AppTheme.bodyMedium.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const VGapXs(),
+                    Text(
+                      'Sign in with Google to keep your data safe.',
+                      style: AppTheme.bodySmall.copyWith(
+                        color: AppTheme.textSecondaryColor(context),
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: AppTheme.textSecondaryColor(context),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildDrawerProfileCard(BuildContext context, SettingsController controller) {
-    final generatedEmail = '${controller.userName.toLowerCase().replaceAll(' ', '')}@gmail.com';
+    final auth = getIt.isRegistered<GoogleAuthService>() ? getIt<GoogleAuthService>() : null;
+    final account = auth?.currentUser;
+    final isLoggedIn = auth?.isSignedIn ?? false;
+    final displayName = isLoggedIn && (account?.displayName?.trim().isNotEmpty ?? false)
+        ? account!.displayName!
+        : controller.userName;
+    final displayEmail = isLoggedIn ? (account?.email ?? '') : '';
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       padding: const EdgeInsets.all(16),
@@ -552,10 +660,32 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                 shape: BoxShape.circle,
               ),
               alignment: Alignment.center,
-              child: Text(
-                controller.userAvatar,
-                style: const TextStyle(fontSize: 26),
-              ),
+              child: controller.userAvatar.isNotEmpty
+                  ? Text(
+                      controller.userAvatar,
+                      style: const TextStyle(fontSize: 26),
+                    )
+                  : (isLoggedIn &&
+                          account?.photoUrl != null &&
+                          account!.photoUrl!.isNotEmpty
+                      ? ClipOval(
+                          child: Image.network(
+                            account.photoUrl!,
+                            width: 50,
+                            height: 50,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => Icon(
+                              Icons.person_rounded,
+                              size: 28,
+                              color: AppTheme.textSecondaryColor(context),
+                            ),
+                          ),
+                        )
+                      : Icon(
+                          Icons.person_rounded,
+                          size: 28,
+                          color: AppTheme.textSecondaryColor(context),
+                        )),
             ),
           ),
           const HGapMd(),
@@ -564,22 +694,24 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  controller.userName,
+                  displayName,
                   style: AppTheme.bodyLarge.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const VGapXs(),
-                Text(
-                  generatedEmail,
-                  style: AppTheme.bodySmall.copyWith(
-                    color: AppTheme.textSecondaryColor(context),
+                if (displayEmail.isNotEmpty) ...[
+                  const VGapXs(),
+                  Text(
+                    displayEmail,
+                    style: AppTheme.bodySmall.copyWith(
+                      color: AppTheme.textSecondaryColor(context),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                ],
               ],
             ),
           ),
@@ -594,14 +726,40 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   }
 
   void _showEditProfileSheet(BuildContext context, SettingsController controller) {
+    final auth = getIt.isRegistered<GoogleAuthService>() ? getIt<GoogleAuthService>() : null;
+    final account = auth?.currentUser;
+    final isLoggedIn = auth?.isSignedIn ?? false;
+    final displayName = isLoggedIn && (account?.displayName?.trim().isNotEmpty ?? false)
+        ? account!.displayName!
+        : controller.userName;
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) => EditProfileSheet(
-        initialName: controller.userName,
+        initialName: displayName,
         initialAvatar: controller.userAvatar,
-        onSave: controller.updateProfile,
+        isLoggedIn: isLoggedIn,
+        accountEmail: account?.email,
+        accountPhotoUrl: account?.photoUrl,
+        onSave: (name, avatar) {
+          if (isLoggedIn) {
+            controller.updateProfile(controller.userName, avatar);
+          } else {
+            controller.updateProfile(name, avatar);
+          }
+        },
+        onLogin: () async {
+          if (!getIt.isRegistered<GoogleAuthService>()) return;
+          final account = await getIt<GoogleAuthService>().signIn();
+          if (mounted) setState(() {});
+          if (account != null && context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Signed in successfully.')),
+            );
+          }
+        },
       ),
     );
   }
@@ -612,12 +770,6 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         return 'Light';
       case AppThemeType.dark:
         return 'Classic Dark';
-      case AppThemeType.orix:
-        return 'Orix Theme';
-      case AppThemeType.logo:
-        return 'Teal Logo';
-      case AppThemeType.earth:
-        return 'Forest Earth';
       case AppThemeType.system:
         return 'System';
     }
@@ -837,16 +989,6 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  void _showComingSoonSnackBar(BuildContext context, String feature) {
-    ScaffoldMessenger.of(context).clearSnackBars();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('$feature option is coming soon in LOG Pro!'),
-        backgroundColor: AppTheme.primaryColor,
       ),
     );
   }

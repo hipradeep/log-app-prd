@@ -4,10 +4,14 @@ import 'package:intl/intl.dart';
 import 'package:log/core/core_services.dart' hide Activity, CheckIn;
 import '../models/activity.dart';
 import '../models/check_in.dart';
+import '../services/activity_service.dart';
+import '../services/check_in_service.dart';
 import '../services/service_locator.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_spacers.dart';
 import '../widgets/full_screen_page.dart';
+import '../widgets/app_bar_icon_button.dart';
+import 'manage_labels_screen.dart';
 
 class ActivityGridScreen extends StatefulWidget {
   const ActivityGridScreen({super.key});
@@ -19,6 +23,7 @@ class ActivityGridScreen extends StatefulWidget {
 class _ActivityGridScreenState extends State<ActivityGridScreen> {
   static const double _leftColWidthRatio = 0.35;
   static const double _leftColMaxWidth = 135.0;
+  static const double _collapsedLeftColWidth = 44.0;
   static const double _headerHeight = 46.0;
   static const double _rowHeight = 44.0;
   static final DateFormat _monthYearFormat = DateFormat('MMMM yyyy');
@@ -34,6 +39,52 @@ class _ActivityGridScreenState extends State<ActivityGridScreen> {
   late int _daysInMonth;
   late Stream<List<CheckIn>> _monthCheckInsStream;
   bool _didInitialScroll = false;
+  bool _isLeftColumnCollapsed = false;
+  bool _isTransitionComplete = false;
+  Animation<double>? _routeAnimation;
+  double? _lastDayColWidth;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_isTransitionComplete) return;
+    final animation = ModalRoute.of(context)?.animation;
+    if (animation == null || animation.status == AnimationStatus.completed) {
+      _isTransitionComplete = true;
+    } else if (_routeAnimation != animation) {
+      _routeAnimation?.removeStatusListener(_onRouteAnimationStatus);
+      _routeAnimation = animation;
+      animation.addStatusListener(_onRouteAnimationStatus);
+    }
+  }
+
+  void _onRouteAnimationStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed && mounted) {
+      setState(() {
+        _isTransitionComplete = true;
+      });
+    }
+  }
+
+  void _toggleLeftColumn() {
+    final double? oldColWidth = _lastDayColWidth;
+    final double oldOffset =
+        _horizontalController.hasClients ? _horizontalController.offset : 0.0;
+    setState(() {
+      _isLeftColumnCollapsed = !_isLeftColumnCollapsed;
+    });
+    if (oldColWidth != null && oldColWidth > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final double? newColWidth = _lastDayColWidth;
+        if (newColWidth != null && _horizontalController.hasClients) {
+          final double dayIndex = oldOffset / oldColWidth;
+          final double maxScroll = _horizontalController.position.maxScrollExtent;
+          final double target = (dayIndex * newColWidth).clamp(0.0, maxScroll);
+          _horizontalController.jumpTo(target);
+        }
+      });
+    }
+  }
 
   @override
   void initState() {
@@ -51,9 +102,9 @@ class _ActivityGridScreenState extends State<ActivityGridScreen> {
   }
 
   void _updateMonthStream() {
-    _monthCheckInsStream = getIt<CheckInService>().getCheckInsStreamForMonth(
-      _selectedYear,
-      _selectedMonth,
+    _monthCheckInsStream = getIt<CheckInService>().getCheckInsStreamForRange(
+      DateTime(_selectedYear, _selectedMonth, 1),
+      DateTime(_selectedYear, _selectedMonth + 1, 1),
     );
   }
 
@@ -147,6 +198,7 @@ class _ActivityGridScreenState extends State<ActivityGridScreen> {
 
   @override
   void dispose() {
+    _routeAnimation?.removeStatusListener(_onRouteAnimationStatus);
     _horizontalController.dispose();
     super.dispose();
   }
@@ -160,14 +212,10 @@ class _ActivityGridScreenState extends State<ActivityGridScreen> {
       isScrollable: false,
       padding: EdgeInsets.zero,
       actions: [
-        IconButton(
-          icon: Icon(
-            Icons.calendar_month_rounded,
-            color: AppTheme.textPrimaryColor(context),
-            size: 20,
-          ),
+        AppBarIconButton(
+          icon: Icons.calendar_month_rounded,
           tooltip: 'Select Month',
-          onPressed: _pickMonth,
+          onTap: _pickMonth,
         ),
       ],
       children: [
@@ -195,7 +243,11 @@ class _ActivityGridScreenState extends State<ActivityGridScreen> {
           ),
         ),
         Expanded(
-          child: StreamBuilder<List<Activity>>(
+          child: !_isTransitionComplete
+              ? Center(
+                  child: CircularProgressIndicator(color: AppTheme.primaryColor),
+                )
+              : StreamBuilder<List<Activity>>(
             stream: _activitiesStream,
             builder: (context, actSnap) {
               if (actSnap.connectionState == ConnectionState.waiting && !actSnap.hasData) {
@@ -208,9 +260,32 @@ class _ActivityGridScreenState extends State<ActivityGridScreen> {
                 builder: (context, checkInSnap) {
                   final checkIns = checkInSnap.data ?? const <CheckIn>[];
                   final checkInActivityIds = checkIns.map((c) => c.activityId).toSet();
-                  final activities = allActivities
-                      .where((a) => a.isActive || checkInActivityIds.contains(a.id))
-                      .toList();
+                  final monthStart = DateTime(_selectedYear, _selectedMonth, 1);
+                  final monthEnd = DateTime(_selectedYear, _selectedMonth, _daysInMonth);
+                  final activities = allActivities.where((a) {
+                    if (checkInActivityIds.contains(a.id)) return true;
+                    if (!a.isActive) {
+                      if (a.pausedAt == null) return false;
+                      final pausedDay = DateTime(
+                        a.pausedAt!.year,
+                        a.pausedAt!.month,
+                        a.pausedAt!.day,
+                      );
+                      if (pausedDay.isBefore(monthStart)) return false;
+                    }
+                    final rawStart = a.startDate ?? a.timestamp;
+                    final startDay = DateTime(rawStart.year, rawStart.month, rawStart.day);
+                    if (startDay.isAfter(monthEnd)) return false;
+                    if (a.endDate != null) {
+                      final endDay = DateTime(
+                        a.endDate!.year,
+                        a.endDate!.month,
+                        a.endDate!.day,
+                      );
+                      if (endDay.isBefore(monthStart)) return false;
+                    }
+                    return true;
+                  }).toList();
 
                   if (activities.isEmpty) {
                     return Center(
@@ -282,12 +357,15 @@ class _ActivityGridScreenState extends State<ActivityGridScreen> {
                       children: [
                         LayoutBuilder(
                           builder: (context, rowConstraints) {
-                            final leftColWidth = math.min(
-                              rowConstraints.maxWidth * _leftColWidthRatio,
-                              _leftColMaxWidth,
-                            );
+                            final leftColWidth = _isLeftColumnCollapsed
+                                ? _collapsedLeftColWidth
+                                : math.min(
+                                    rowConstraints.maxWidth * _leftColWidthRatio,
+                                    _leftColMaxWidth,
+                                  );
                             final gridMaxWidth = rowConstraints.maxWidth - leftColWidth;
                             final dayColWidth = (gridMaxWidth / 7).clamp(32.0, 56.0);
+                            _lastDayColWidth = dayColWidth;
                             if (!_didInitialScroll) {
                               _didInitialScroll = true;
                               final isCurrentMonth =
@@ -306,19 +384,22 @@ class _ActivityGridScreenState extends State<ActivityGridScreen> {
                             return Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                // Percentage-based left activity column (35% of width, max 135px)
+                                // Percentage-based left activity column (35% of width, max 135px, or 44px when collapsed)
                                 _LeftActivityColumn(
                                   activities: activities,
                                   colWidth: leftColWidth,
                                   headerHeight: _headerHeight,
                                   rowHeight: _rowHeight,
+                                  isCollapsed: _isLeftColumnCollapsed,
+                                  onToggleCollapse: _toggleLeftColumn,
                                 ),
                                 // Horizontally scrollable days grid (7 visible columns: 5 past + today + 1 future by default)
                                 Expanded(
-                                  child: SingleChildScrollView(
-                                    controller: _horizontalController,
-                                    scrollDirection: Axis.horizontal,
-                                    child: _DaysGrid(
+                                  child: RepaintBoundary(
+                                    child: SingleChildScrollView(
+                                      controller: _horizontalController,
+                                      scrollDirection: Axis.horizontal,
+                                      child: _DaysGrid(
                                       activities: activities,
                                       year: _selectedYear,
                                       month: _selectedMonth,
@@ -333,7 +414,8 @@ class _ActivityGridScreenState extends State<ActivityGridScreen> {
                                     ),
                                   ),
                                 ),
-                              ],
+                              ),
+                            ],
                             );
                           },
                         ),
@@ -360,12 +442,16 @@ class _LeftActivityColumn extends StatelessWidget {
   final double colWidth;
   final double headerHeight;
   final double rowHeight;
+  final bool isCollapsed;
+  final VoidCallback onToggleCollapse;
 
   const _LeftActivityColumn({
     required this.activities,
     required this.colWidth,
     required this.headerHeight,
     required this.rowHeight,
+    required this.isCollapsed,
+    required this.onToggleCollapse,
   });
 
   @override
@@ -375,33 +461,69 @@ class _LeftActivityColumn extends StatelessWidget {
       width: colWidth,
       child: Column(
         children: [
-          Container(
-            height: headerHeight,
-            alignment: Alignment.centerLeft,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: AppTheme.primaryColor.withValues(alpha: 0.1),
-              border: Border(
-                top: BorderSide(color: borderColor),
-                bottom: BorderSide(color: borderColor),
-                right: BorderSide(color: borderColor),
+          GestureDetector(
+            onTap: onToggleCollapse,
+            behavior: HitTestBehavior.opaque,
+            child: Container(
+              height: headerHeight,
+              alignment: isCollapsed ? Alignment.center : Alignment.centerLeft,
+              padding: EdgeInsets.symmetric(horizontal: isCollapsed ? 4 : 10),
+              decoration: BoxDecoration(
+                color: AppTheme.primaryColor.withValues(alpha: 0.1),
+                border: Border(
+                  top: BorderSide(color: borderColor),
+                  bottom: BorderSide(color: borderColor),
+                  right: BorderSide(color: borderColor),
+                ),
               ),
-            ),
-            child: Text(
-              'ACTIVITY',
-              style: AppTheme.bodySmall.copyWith(
-                color: AppTheme.primaryColor,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 1.0,
-                fontSize: 11,
-              ),
+              child: isCollapsed
+                  ? _SidebarCollapseIcon(
+                      color: AppTheme.primaryColor,
+                      isCollapsed: true,
+                    )
+                  : Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'ACTIVITY',
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTheme.bodySmall.copyWith(
+                              color: AppTheme.primaryColor,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 1.0,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                        _SidebarCollapseIcon(
+                          color: AppTheme.primaryColor,
+                          isCollapsed: false,
+                        ),
+                      ],
+                    ),
             ),
           ),
           ...activities.map((activity) {
+            final hasSymbol =
+                activity.symbolValue != null && activity.symbolValue!.isNotEmpty;
+            final Widget iconWidget = hasSymbol
+                ? HourLogLabelConfig.buildSymbol(
+                    activity.symbolValue!,
+                    size: isCollapsed ? 16 : 13,
+                    color: AppTheme.primaryAccentColor(context),
+                  )
+                : Icon(
+                    activity.hasSubTasks
+                        ? Icons.checklist_rounded
+                        : Icons.check_circle_outline_rounded,
+                    size: isCollapsed ? 17 : 14,
+                    color: AppTheme.primaryAccentColor(context),
+                  );
+
             return Container(
               height: rowHeight,
-              alignment: Alignment.centerLeft,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              alignment: isCollapsed ? Alignment.center : Alignment.centerLeft,
+              padding: EdgeInsets.symmetric(horizontal: isCollapsed ? 4 : 10),
               decoration: BoxDecoration(
                 color: AppTheme.surface(context).withValues(alpha: 0.4),
                 border: Border(
@@ -409,18 +531,59 @@ class _LeftActivityColumn extends StatelessWidget {
                   right: BorderSide(color: borderColor),
                 ),
               ),
-              child: Text(
-                activity.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: AppTheme.textPrimaryColor(context),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
+              child: isCollapsed
+                  ? Tooltip(message: activity.name, child: iconWidget)
+                  : Row(
+                      children: [
+                        iconWidget,
+                        const HGapXs(),
+                        Expanded(
+                          child: Text(
+                            activity.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: AppTheme.textPrimaryColor(context),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
             );
           }),
+        ],
+      ),
+    );
+  }
+}
+
+class _SidebarCollapseIcon extends StatelessWidget {
+  final Color color;
+  final bool isCollapsed;
+
+  const _SidebarCollapseIcon({
+    required this.color,
+    required this.isCollapsed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 17,
+      height: 14,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(3.5),
+        border: Border.all(color: color, width: 1.5),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 4.5,
+            color: isCollapsed ? color.withValues(alpha: 0.25) : null,
+          ),
+          Container(width: 1.5, color: color),
         ],
       ),
     );

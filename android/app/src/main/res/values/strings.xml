@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pending_widget_description">Shows the next pending activity and its scheduled time.</string>
+    <string name="water_widget_description">Shows today\'s water intake and lets you add 250 ml.</string>
+</resources>

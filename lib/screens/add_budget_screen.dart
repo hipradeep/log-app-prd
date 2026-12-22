@@ -1340,7 +1340,7 @@ class _BudgetTransactionsScreenState extends State<_BudgetTransactionsScreen> {
                               bottom: MediaQuery.paddingOf(context).bottom + 24,
                             ),
                             itemCount: items.length,
-                            separatorBuilder: (_, __) => Divider(
+                            separatorBuilder: (_, _) => Divider(
                               height: 1,
                               color: AppTheme.borderColor(context),
                             ),

@@ -4,8 +4,11 @@ import 'check_in_service.dart';
 import 'note_service.dart';
 import 'budget_service.dart';
 import 'notification_service.dart';
-import 'notification_transaction_service.dart';
 import 'water_service.dart';
+import 'fasting_service.dart';
+import 'hour_log_service.dart';
+import 'sticky_reminder_service.dart';
+import 'rule_secret_service.dart';
 import 'settings_service.dart';
 import 'day_plan_service.dart';
 import 'pomodoro_history_service.dart';
@@ -24,12 +27,13 @@ void setupLocator() {
   getIt.registerLazySingleton<BudgetService>(() => BudgetService());
   getIt.registerLazySingleton<NotificationService>(() => NotificationService());
   getIt.registerLazySingleton<WaterService>(() => WaterService());
+  getIt.registerLazySingleton<FastingService>(() => FastingService());
+  getIt.registerLazySingleton<HourLogService>(() => HourLogService());
+  getIt.registerLazySingleton<StickyReminderService>(() => StickyReminderService());
+  getIt.registerLazySingleton<RuleSecretService>(() => RuleSecretService());
   getIt.registerLazySingleton<SettingsService>(() => SettingsService());
   getIt.registerLazySingleton<DayPlanService>(() => DayPlanService());
   getIt.registerLazySingleton<PomodoroHistoryService>(() => PomodoroHistoryService());
-  getIt.registerLazySingleton<NotificationTransactionService>(
-    () => NotificationTransactionService(),
-  );
   getIt.registerLazySingleton<DataExportService>(() => DataExportService());
   getIt.registerLazySingleton<DatabaseBackupService>(() => DatabaseBackupService());
   getIt.registerLazySingleton<GoogleAuthService>(() => GoogleAuthService());

@@ -14,6 +14,7 @@ import '../services/pomodoro_history_service.dart';
 
 import 'pomodoro_timer_screen.dart';
 import 'pomodoro_ready_screen.dart';
+import 'manage_labels_screen.dart';
 
 class PomodoroActivitiesScreen extends StatefulWidget {
   const PomodoroActivitiesScreen({super.key});
@@ -509,9 +510,10 @@ class _PredefinedActivityCard extends StatelessWidget {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text(
+                    HourLogLabelConfig.buildSymbol(
                       activity.symbolValue ?? '🎯',
-                      style: const TextStyle(fontSize: 24),
+                      size: 24,
+                      color: color,
                     ),
                     const VGapXs(),
                     Text(

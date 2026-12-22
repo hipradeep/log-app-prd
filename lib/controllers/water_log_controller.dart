@@ -5,6 +5,7 @@ import '../models/water_log_entry.dart';
 import '../services/water_service.dart';
 import '../services/notification_service.dart';
 import '../services/service_locator.dart';
+import '../services/home_widget_service.dart';
 
 class WaterLogController extends ChangeNotifier {
   final WaterService _waterService = getIt<WaterService>();
@@ -41,6 +42,7 @@ class WaterLogController extends ChangeNotifier {
         _isLoadingLogs = false;
         _errorMessage = null;
         notifyListeners();
+        _syncWaterWidget();
       },
       onError: (error) {
         _isLoadingLogs = false;
@@ -60,6 +62,7 @@ class WaterLogController extends ChangeNotifier {
         // Sync system notifications if settings changed
         _syncNotifications(oldSettings, settingsData);
         notifyListeners();
+        _syncWaterWidget();
       },
       onError: (error) {
         _isLoadingSettings = false;
@@ -77,6 +80,14 @@ class WaterLogController extends ChangeNotifier {
   }
 
   // ==================== COMPUTED PROPERTIES ====================
+
+  void _syncWaterWidget() {
+    if (_isLoadingLogs || _isLoadingSettings) return;
+    HomeWidgetService.updateWaterLog(
+      todayMl: todayTotal.round(),
+      dailyGoalMl: _settings.dailyGoal.round(),
+    );
+  }
 
   // Calculate today's total intake in ml
   double get todayTotal {

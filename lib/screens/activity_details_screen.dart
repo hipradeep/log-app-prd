@@ -7,15 +7,18 @@ import '../widgets/app_icons.dart';
 import '../widgets/app_text_action_button.dart';
 import '../models/activity.dart';
 import '../models/check_in.dart';
+import '../models/hour_log_entry.dart';
 import '../models/task.dart';
 import '../controllers/activity_details_controller.dart';
 import '../widgets/app_provider.dart';
 import '../services/activity_service.dart';
+import '../services/hour_log_service.dart';
 import '../services/service_locator.dart';
 import '../widgets/activity_streak_card.dart';
 import '../widgets/expandable_description.dart';
 import '../widgets/restart_activity_sheet.dart';
 import 'activity_streak_history_screen.dart';
+import 'manage_labels_screen.dart';
 import 'add_activity_screen.dart';
 
 class ActivityDetailsScreen extends StatefulWidget {
@@ -35,11 +38,13 @@ class ActivityDetailsScreen extends StatefulWidget {
 class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
   final ActivityService _activityService = getIt<ActivityService>();
   late final ActivityDetailsController _controller;
+  late final Stream<List<HourLogEntry>> _hourLogsStream;
 
   @override
   void initState() {
     super.initState();
     _controller = ActivityDetailsController(activityId: widget.activityId);
+    _hourLogsStream = getIt<HourLogService>().getHourLogsStream();
   }
 
   @override
@@ -184,7 +189,11 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
                 border: Border.all(color: typeColor.withValues(alpha: 0.25)),
               ),
               child: activity.symbolValue != null && activity.symbolValue!.isNotEmpty
-                  ? Text(activity.symbolValue!, style: const TextStyle(fontSize: 26))
+                  ? HourLogLabelConfig.buildSymbol(
+                      activity.symbolValue!,
+                      size: 26,
+                      color: typeColor,
+                    )
                   : Icon(typeIcon, color: typeColor, size: 24),
             ),
             const HGapMd(),
@@ -385,12 +394,6 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
         ),
         Divider(color: AppTheme.borderColor(context).withValues(alpha: 0.5), height: 14),
         _buildDetailRow(
-          icon: Icons.double_arrow_rounded,
-          label: 'Skippable',
-          value: activity.skippable ? 'Yes' : 'No',
-        ),
-        Divider(color: AppTheme.borderColor(context).withValues(alpha: 0.5), height: 14),
-        _buildDetailRow(
           icon: Icons.stars_rounded,
           label: 'Base Reward',
           value: '+${activity.points} XP',
@@ -401,6 +404,39 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
             icon: Icons.timer_rounded,
             label: 'Focus Duration',
             value: '${activity.focusDuration} min',
+          ),
+        ],
+        if (activity.defaultDurationMinutes != null) ...[
+          Divider(color: AppTheme.borderColor(context).withValues(alpha: 0.5), height: 14),
+          _buildDetailRow(
+            icon: Icons.schedule_rounded,
+            label: 'Default Log Duration',
+            value: activity.defaultDurationMinutes! < 60
+                ? '${activity.defaultDurationMinutes} min'
+                : '${activity.defaultDurationMinutes! ~/ 60}h',
+          ),
+          Divider(color: AppTheme.borderColor(context).withValues(alpha: 0.5), height: 14),
+          StreamBuilder<List<HourLogEntry>>(
+            stream: _hourLogsStream,
+            builder: (context, snapshot) {
+              int totalMinutes = 0;
+              final entries = snapshot.data ?? const <HourLogEntry>[];
+              for (final e in entries) {
+                if (e.activityId == activity.id && e.durationMinutes > 0) {
+                  totalMinutes += e.durationMinutes;
+                }
+              }
+              final h = totalMinutes ~/ 60;
+              final m = totalMinutes % 60;
+              final formatted = h == 0
+                  ? '${m}m'
+                  : (m == 0 ? '${h}h' : '${h}h ${m.toString().padLeft(2, '0')}m');
+              return _buildDetailRow(
+                icon: Icons.hourglass_bottom_rounded,
+                label: 'Logged Hours',
+                value: formatted,
+              );
+            },
           ),
         ],
       ],
@@ -923,11 +959,11 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
             DateTime? endDate,
             List<String> subTaskTemplates = const [],
             String? description,
-            bool skippable = false,
             bool reminderEnabled = true,
             double weight = 1.0,
             int points = 10,
             int focusDuration = 25,
+            int? defaultDurationMinutes,
             bool isPomodoroFocusEnabled = false,
             String? symbolType,
             String? symbolValue,
@@ -940,11 +976,11 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
             DateTime? endDate,
             List<String> subTaskTemplates = const [],
             String? description,
-            bool skippable = false,
             bool reminderEnabled = true,
             double weight = 1.0,
             int points = 10,
             int focusDuration = 25,
+            int? defaultDurationMinutes,
             bool isPomodoroFocusEnabled = false,
             String? symbolType,
             String? symbolValue,
@@ -959,11 +995,11 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
                 endDate: endDate,
                 subTaskTemplates: subTaskTemplates,
                 description: description,
-                skippable: skippable,
                 reminderEnabled: reminderEnabled,
                 weight: weight,
                 points: points,
                 focusDuration: focusDuration,
+                defaultDurationMinutes: defaultDurationMinutes,
                 isPomodoroFocusEnabled: isPomodoroFocusEnabled,
                 symbolType: symbolType,
                 symbolValue: symbolValue,

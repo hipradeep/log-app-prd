@@ -56,7 +56,7 @@ class _ActivityStreakHistoryScreenState
       if (t.timestamp.isBefore(earliest)) earliest = t.timestamp;
     }
 
-    final endRef = widget.activity.endDate ?? _today;
+    final endRef = widget.activity.pausedAt ?? _today;
     _minStartMonth = DateTime(earliest.year, earliest.month, 1);
     _minYear = _minStartMonth.year <= endRef.year ? _minStartMonth.year : endRef.year;
     _maxYear = _today.year;
@@ -249,38 +249,73 @@ class ActivityMonthCalendarCard extends StatelessWidget {
                       ? 0.0
                       : (dailyProgress[ActivityStreakCard.dateKey(date)] ?? 0.0);
 
-                  final Color cellColor;
-                  final Color textColor;
+                  Widget cellContent;
                   if (progress >= 1.0) {
-                    cellColor = AppTheme.primaryColor;
-                    textColor = Colors.white;
+                    cellContent = Container(
+                      width: 26,
+                      height: 26,
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryColor,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.check_rounded,
+                        color: Colors.white,
+                        size: 15,
+                      ),
+                    );
                   } else if (progress > 0.0) {
-                    cellColor = AppTheme.primaryColor.withValues(alpha: 0.35);
-                    textColor = AppTheme.textPrimaryColor(context);
+                    cellContent = SizedBox(
+                      width: 26,
+                      height: 26,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          CircularProgressIndicator(
+                            value: progress,
+                            strokeWidth: 2.5,
+                            strokeCap: StrokeCap.round,
+                            color: AppTheme.primaryColor,
+                            backgroundColor: borderColor.withValues(alpha: 0.35),
+                          ),
+                          Text(
+                            '$day',
+                            style: TextStyle(
+                              color: AppTheme.textPrimaryColor(context),
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
                   } else {
-                    cellColor = borderColor.withValues(alpha: 0.35);
-                    textColor = AppTheme.textSecondaryColor(context);
-                  }
-
-                  return Expanded(
-                    child: Container(
-                      height: 30,
-                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                    cellContent = Container(
+                      width: 26,
+                      height: 26,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: cellColor,
-                        borderRadius: BorderRadius.circular(8),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: borderColor.withValues(alpha: 0.35),
+                          width: 1,
+                        ),
                       ),
                       child: Text(
                         '$day',
                         style: TextStyle(
-                          color: textColor,
-                          fontSize: 11,
-                          fontWeight: progress >= 1.0
-                              ? FontWeight.bold
-                              : FontWeight.w500,
+                          color: AppTheme.textSecondaryColor(context),
+                          fontSize: 10,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
+                    );
+                  }
+
+                  return Expanded(
+                    child: SizedBox(
+                      height: 30,
+                      child: Center(child: cellContent),
                     ),
                   );
                 }),

@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:log/core/core_ui.dart';
+import '../widgets/app_bar_icon_button.dart';
 import '../models/budget.dart';
 import '../controllers/budget_controller.dart';
 import 'add_budget_screen.dart';
-import 'expense_category_screen.dart';
-import 'payment_mode_screen.dart';
+import 'manage_labels_screen.dart';
 
 class ManageBudgetScreen extends StatefulWidget {
   const ManageBudgetScreen({super.key});
@@ -46,14 +46,18 @@ class _ManageBudgetScreenState extends State<ManageBudgetScreen> {
   void _navigateToExpenseCategory() {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (context) => const ExpenseCategoryScreen()),
+      MaterialPageRoute(
+        builder: (context) => const ManageLabelsScreen(initialTab: 1),
+      ),
     );
   }
 
   void _navigateToPaymentMode() {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (context) => const PaymentModeScreen()),
+      MaterialPageRoute(
+        builder: (context) => const ManageLabelsScreen(initialTab: 2),
+      ),
     );
   }
 
@@ -74,20 +78,10 @@ class _ManageBudgetScreenState extends State<ManageBudgetScreen> {
       showBackButton: true,
       padding: EdgeInsets.zero,
       actions: [
-        GestureDetector(
+        AppBarIconButton(
+          icon: Icons.add,
+          tooltip: 'Add Budget',
           onTap: _navigateToAddBudget,
-          child: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: AppTheme.subtleFillColor(context),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.add,
-              color: AppTheme.textPrimaryColor(context),
-              size: 20,
-            ),
-          ),
         ),
         const HGapSm(),
         AppPopupMenuButton(

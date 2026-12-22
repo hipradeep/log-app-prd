@@ -313,61 +313,22 @@ class PomodoroManager with WidgetsBindingObserver {
   void _showBackgroundNotifications() async {
     if (!isRunning || secondsRemaining <= 0 || activity == null) return;
 
-    final endTimestamp = DateTime.now().millisecondsSinceEpoch + secondsRemaining * 1000;
-
     String startTimeFormatted = '';
     if (startTime != null) {
       startTimeFormatted = ' (${DateFormat.jm().format(startTime!)})';
     }
 
-    final androidDetails = AndroidNotificationDetails(
-      'pomodoro_timer_channel_v3',
-      'Pomodoro Active Timer',
-      channelDescription: 'Real-time countdown for running Pomodoro sessions',
-      importance: Importance.low,
-      priority: Priority.low,
-      ongoing: true,
-      onlyAlertOnce: true,
-      showWhen: true,
-      when: endTimestamp,
-      usesChronometer: true,
-      chronometerCountDown: true,
-      visibility: NotificationVisibility.public,
-      icon: 'ic_timer',
-      playSound: false,
-      enableVibration: false,
-      actions: const <AndroidNotificationAction>[
-        AndroidNotificationAction(
-          'pause_pomodoro',
-          'Pause',
-          icon: DrawableResourceAndroidBitmap('ic_pause'),
-          cancelNotification: false,
-        ),
-        AndroidNotificationAction(
-          'cancel_pomodoro',
-          'Cancel',
-          icon: DrawableResourceAndroidBitmap('ic_cancel'),
-          cancelNotification: true,
-        ),
-      ],
-    );
-
-    final notificationDetails = NotificationDetails(android: androidDetails);
-
     try {
-      final flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
-      await flutterLocalNotificationsPlugin.show(
-        8888,
-        'Focusing: ${activity!.name}$startTimeFormatted',
-        'Session is running in the background.',
-        notificationDetails,
-        payload: 'open_pomodoro',
+      await NotificationService.showSessionTimerNotification(
+        title: 'Focusing: ${activity!.name}$startTimeFormatted',
+        subtitle: 'Session is running in the background.',
+        remainingSeconds: secondsRemaining,
       );
 
       // Schedule the one-shot completion notification at the exact completion time
       await NotificationService.scheduleOneShotNotification(
         id: 8889,
-        title: 'Focus Completed! 🎉',
+        title: 'Focus Completed!',
         body: 'Successfully completed focus session on "${activity!.name}".',
         dateTime: DateTime.now().add(Duration(seconds: secondsRemaining)),
         skipPermissionCheck: true,
@@ -379,14 +340,13 @@ class PomodoroManager with WidgetsBindingObserver {
 
   void _cancelBackgroundNotifications() async {
     try {
+      await NotificationService.dismissSessionTimerNotification();
       final flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
-      await flutterLocalNotificationsPlugin.cancel(8888);
       await flutterLocalNotificationsPlugin.cancel(8889);
     } catch (e) {
       debugPrint('Error cancelling background notifications: $e');
     }
   }
-
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) async {
     if (activity != null) {

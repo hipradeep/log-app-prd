@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 import '../services/cache_service.dart';
 import '../theme/app_theme.dart';
 
-/// Manages the app-wide theme mode (dark / light / orix / system).
+/// Manages the app-wide theme mode (system / light / dark).
 /// Persists the user's choice via [CacheService] and notifies listeners
 /// so [AppProvider<ThemeController>] can trigger a [MaterialApp] rebuild.
 class ThemeController extends ChangeNotifier {
   final CacheService _cache = CacheService();
-  AppThemeType _themeType = AppThemeType.dark; // default: dark
+  AppThemeType _themeType = AppThemeType.system;
 
   AppThemeType get themeType => _themeType;
 
@@ -17,17 +17,14 @@ class ThemeController extends ChangeNotifier {
       case AppThemeType.light:
         return ThemeMode.light;
       case AppThemeType.dark:
-      case AppThemeType.orix:
-      case AppThemeType.logo:
-      case AppThemeType.earth:
         return ThemeMode.dark;
       case AppThemeType.system:
         return ThemeMode.system;
     }
   }
 
-  /// True when the current mode is dark (Classic Dark, Orix Dark, Logo Dark, or Earth Dark).
-  bool get isDark => _themeType == AppThemeType.dark || _themeType == AppThemeType.orix || _themeType == AppThemeType.logo || _themeType == AppThemeType.earth;
+  /// True when the current mode is dark.
+  bool get isDark => _themeType == AppThemeType.dark;
 
   ThemeController() {
     _load();
@@ -68,16 +65,10 @@ class ThemeController extends ChangeNotifier {
     switch (value) {
       case 'light':
         return AppThemeType.light;
-      case 'orix':
-        return AppThemeType.orix;
-      case 'logo':
-        return AppThemeType.logo;
-      case 'earth':
-        return AppThemeType.earth;
       case 'system':
         return AppThemeType.system;
       default:
-        return AppThemeType.dark;
+        return AppThemeType.system;
     }
   }
 
@@ -85,12 +76,6 @@ class ThemeController extends ChangeNotifier {
     switch (type) {
       case AppThemeType.light:
         return 'light';
-      case AppThemeType.orix:
-        return 'orix';
-      case AppThemeType.logo:
-        return 'logo';
-      case AppThemeType.earth:
-        return 'earth';
       case AppThemeType.system:
         return 'system';
       case AppThemeType.dark:

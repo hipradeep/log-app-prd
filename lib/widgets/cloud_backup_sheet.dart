@@ -221,36 +221,40 @@ class _CloudBackupSheetState extends State<CloudBackupSheet> {
           ),
         ),
         const VGapMd(),
-        Row(
-          children: [
-            Expanded(
-              child: ElevatedButton.icon(
-                onPressed: _controller.isBusy
-                    ? null
-                    : () => _run(
-                          () => _controller.backupToDrive(),
-                          successMessage: 'Backup uploaded to Google Drive.',
-                          progressMessage: 'Backing up to Drive...',
-                        ),
-                icon: const Icon(Icons.cloud_upload_outlined, size: 18),
-                label: Text(_controller.isSyncing ? 'Backing up...' : 'Back Up Now'),
-              ),
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
             ),
-            const HGapSm(),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _controller.isBusy
-                    ? null
-                    : () => _run(
-                          _controller.restoreFromDrive,
-                          successMessage: 'Backup restored from Google Drive.',
-                          progressMessage: 'Restoring from Drive...',
-                        ),
-                icon: const Icon(Icons.cloud_download_outlined, size: 18),
-                label: Text(_controller.isRestoring ? 'Restoring...' : 'Restore'),
-              ),
+            onPressed: _controller.isBusy
+                ? null
+                : () => _run(
+                      () => _controller.backupToDrive(),
+                      successMessage: 'Backup uploaded to Google Drive.',
+                      progressMessage: 'Backing up to Drive...',
+                    ),
+            icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+            label: Text(_controller.isSyncing ? 'Backing up...' : 'Back Up Now'),
+          ),
+        ),
+        const VGapSm(),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
             ),
-          ],
+            onPressed: _controller.isBusy
+                ? null
+                : () => _run(
+                      _controller.restoreFromDrive,
+                      successMessage: 'Backup restored from Google Drive.',
+                      progressMessage: 'Restoring from Drive...',
+                    ),
+            icon: const Icon(Icons.cloud_download_outlined, size: 18),
+            label: Text(_controller.isRestoring ? 'Restoring...' : 'Restore from Drive'),
+          ),
         ),
         const VGapSm(),
         Row(

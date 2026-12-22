@@ -5,6 +5,7 @@ import '../widgets/full_screen_page.dart';
 import '../widgets/app_spacers.dart';
 import 'main_navigation_screen.dart';
 import 'permission_screen.dart';
+import 'welcome_screen.dart';
 import 'pomodoro_timer_screen.dart';
 import '../services/cache_service.dart';
 import '../models/activity.dart';
@@ -86,6 +87,17 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
       } else {
         await CacheService().clearActivePomodoroSession();
       }
+    }
+
+    // Show onboarding on first launch
+    final hasSeenWelcome = await CacheService().getHasSeenWelcome();
+    if (!mounted) return;
+    if (!hasSeenWelcome) {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => const WelcomeScreen()),
+      );
+      return;
     }
 
     // Check if notification permission is already granted

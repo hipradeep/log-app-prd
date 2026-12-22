@@ -3,9 +3,13 @@ import 'package:intl/intl.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_spacers.dart';
 import '../widgets/app_provider.dart';
+import '../widgets/app_bar_icon_button.dart';
 import '../widgets/full_screen_page.dart';
 import '../controllers/water_log_controller.dart';
 import '../services/notification_service.dart';
+import 'activity_streak_history_screen.dart';
+import 'water_history_months_screen.dart';
+import 'water_reminders_screen.dart';
 
 class WaterLogScreen extends StatefulWidget {
   const WaterLogScreen({super.key});
@@ -15,7 +19,6 @@ class WaterLogScreen extends StatefulWidget {
 }
 
 class _WaterLogScreenState extends State<WaterLogScreen> {
-  int _selectedTab = 0;
   late final WaterLogController _controller;
 
   @override
@@ -40,9 +43,23 @@ class _WaterLogScreenState extends State<WaterLogScreen> {
           return FullScreenPage(
             title: 'Water Log',
             showBackButton: true,
+            actions: [
+              AppBarIconButton(
+                icon: Icons.notifications_outlined,
+                tooltip: 'Reminders',
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => WaterRemindersScreen(
+                        controller: _controller,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
             children: [
-              _buildCircularTabs(context),
-              const VGapMd(),
               if (_controller.isLoading)
                 const Center(
                   child: Padding(
@@ -51,87 +68,11 @@ class _WaterLogScreenState extends State<WaterLogScreen> {
                   ),
                 )
               else
-                _buildActiveTab(context),
+                const _WaterIntakeTab(),
             ],
           );
         },
       ),
-    );
-  }
-
-  Widget _buildCircularTabs(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.start,
-      children: [
-        _buildTabButton(0, Icons.local_drink_rounded, 'Intake'),
-        const HGapMd(),
-        _buildTabButton(1, Icons.history_rounded, 'History'),
-        const HGapMd(),
-        _buildTabButton(2, Icons.notifications_rounded, 'Reminders'),
-      ],
-    );
-  }
-
-  Widget _buildTabButton(int index, IconData icon, String label) {
-    final isActive = _selectedTab == index;
-    final primaryAccent = AppTheme.primaryAccentColor(context);
-    return GestureDetector(
-      onTap: () => setState(() => _selectedTab = index),
-      behavior: HitTestBehavior.opaque,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: isActive
-                  ? AppTheme.primaryColor
-                  : AppTheme.surface(context).withValues(alpha: 0.35),
-              border: Border.all(
-                color: isActive
-                    ? primaryAccent.withValues(alpha: 0.6)
-                    : AppTheme.borderColor(context),
-                width: isActive ? 2 : 1,
-              ),
-              boxShadow: isActive
-                  ? [
-                      BoxShadow(
-                        color: AppTheme.primaryColor.withValues(alpha: 0.35),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ]
-                  : null,
-            ),
-            child: Icon(
-              icon,
-              color: isActive ? Colors.white : AppTheme.textSecondaryColor(context),
-              size: 24,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            label,
-            style: AppTheme.bodyMicro.copyWith(
-              color: isActive ? primaryAccent : AppTheme.textSecondaryColor(context),
-              fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
-            ),
-          )
-        ],
-      ),
-    );
-  }
-
-  Widget _buildActiveTab(BuildContext context) {
-    return IndexedStack(
-      index: _selectedTab,
-      children: const [
-        _WaterIntakeTab(),
-        _WaterHistoryTab(),
-        _WaterRemindersTab(),
-      ],
     );
   }
 }
@@ -153,7 +94,90 @@ class _WaterIntakeTab extends StatelessWidget {
         _WaterGoalRing(),
         VGapLg(),
         _WaterGoalControls(),
+        VGapLg(),
+        _WaterCurrentMonthSection(),
         VGapXl(),
+      ],
+    );
+  }
+}
+
+class _WaterCurrentMonthSection extends StatelessWidget {
+  const _WaterCurrentMonthSection();
+
+  static final DateFormat _monthLabelFormat = DateFormat('MMMM yyyy');
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = AppProvider.watch<WaterLogController>(context);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final currentMonth = DateTime(now.year, now.month, 1);
+    final dailyProgress = buildWaterDailyProgressMap(
+      controller.logs,
+      controller.settings.dailyGoal,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(
+              Icons.calendar_month_rounded,
+              color: AppTheme.primaryAccentColor(context),
+              size: 16,
+            ),
+            const HGapSm(),
+            Text(
+              'THIS MONTH',
+              style: AppTheme.bodySmall.copyWith(
+                color: AppTheme.primaryAccentColor(context),
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ],
+        ),
+        const VGapSm(),
+        RepaintBoundary(
+          child: ActivityMonthCalendarCard(
+            monthDate: currentMonth,
+            monthLabel: _monthLabelFormat.format(currentMonth),
+            today: today,
+            dailyProgress: dailyProgress,
+          ),
+        ),
+        const VGapXs(),
+        SizedBox(
+          width: double.infinity,
+          child: TextButton.icon(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => WaterHistoryMonthsScreen(
+                    logs: controller.logs,
+                    dailyGoal: controller.settings.dailyGoal,
+                  ),
+                ),
+              );
+            },
+            icon: Text(
+              'View All Months',
+              style: TextStyle(
+                color: AppTheme.primaryAccentColor(context),
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            label: Icon(
+              Icons.arrow_forward_rounded,
+              size: 16,
+              color: AppTheme.primaryAccentColor(context),
+            ),
+          ),
+        ),
       ],
     );
   }

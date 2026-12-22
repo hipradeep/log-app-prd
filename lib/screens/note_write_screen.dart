@@ -28,12 +28,14 @@ class NoteWriteController extends ChangeNotifier {
   late String selectedMood;
   late bool isPinned;
   late List<String> tags;
+  late String selectedType;
 
   String? noteId;
   String _lastSavedTitle = '';
   String _lastSavedContent = '';
   String _lastSavedMood = '';
   bool _lastSavedPinned = false;
+  String _lastSavedType = 'note';
   DateTime? _lastSavedTimestamp;
   
   // History for content undo/redo
@@ -46,6 +48,7 @@ class NoteWriteController extends ChangeNotifier {
     selectedMood = existingEntry?.mood ?? '📝';
     isPinned = existingEntry?.isPinned ?? false;
     tags = existingEntry?.tags ?? <String>[];
+    selectedType = existingEntry?.type ?? 'note';
     
     final titleText = existingEntry?.title ?? initialTitle ?? '';
     final contentText = existingEntry?.content ?? '';
@@ -70,6 +73,7 @@ class NoteWriteController extends ChangeNotifier {
     _lastSavedContent = existingEntry?.content ?? '';
     _lastSavedMood = existingEntry?.mood ?? '';
     _lastSavedPinned = existingEntry?.isPinned ?? false;
+    _lastSavedType = existingEntry?.type ?? 'note';
     _lastSavedTimestamp = existingEntry?.timestamp;
 
     // Initialize history
@@ -130,6 +134,12 @@ class NoteWriteController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void updateType(String type) {
+    if (selectedType == type) return;
+    selectedType = type;
+    notifyListeners();
+  }
+
   void togglePin() {
     isPinned = !isPinned;
     notifyListeners();
@@ -147,12 +157,14 @@ class NoteWriteController extends ChangeNotifier {
     required String mood,
     required bool pinned,
     required DateTime time,
+    String type = 'note',
   }) {
     noteId = id;
     _lastSavedTitle = title;
     _lastSavedContent = content;
     _lastSavedMood = mood;
     _lastSavedPinned = pinned;
+    _lastSavedType = type;
     _lastSavedTimestamp = time;
   }
 
@@ -161,6 +173,7 @@ class NoteWriteController extends ChangeNotifier {
     final currentContent = contentController.text.trim();
     final currentMood = selectedMood;
     final currentPinned = isPinned;
+    final currentType = selectedType;
     final currentTime = timestamp;
 
     if (noteId == null) {
@@ -171,6 +184,7 @@ class NoteWriteController extends ChangeNotifier {
         currentContent != _lastSavedContent ||
         currentMood != _lastSavedMood ||
         currentPinned != _lastSavedPinned ||
+        currentType != _lastSavedType ||
         (currentTime.millisecondsSinceEpoch != _lastSavedTimestamp?.millisecondsSinceEpoch);
   }
 
@@ -253,11 +267,12 @@ class _NoteWriteScreenState extends State<NoteWriteScreen> with WidgetsBindingOb
     final pinned = _writeController.isPinned;
     final time = _writeController.timestamp;
     final tags = _writeController.tags;
+    final type = _writeController.selectedType;
 
     if (_writeController.isDirty) {
       try {
         if (id == null) {
-          final newId = await _noteService.addEntry(title, content, mood, tags, isPinned: pinned);
+          final newId = await _noteService.addEntry(title, content, mood, tags, isPinned: pinned, type: type);
           _writeController.markAsSaved(
             id: newId,
             title: title,
@@ -265,9 +280,19 @@ class _NoteWriteScreenState extends State<NoteWriteScreen> with WidgetsBindingOb
             mood: mood,
             pinned: pinned,
             time: time,
+            type: type,
           );
         } else {
-          await _noteService.updateEntry(id, title, content, mood, tags, isPinned: pinned);
+          await _noteService.updateEntry(
+            id,
+            title,
+            content,
+            mood,
+            tags,
+            isPinned: pinned,
+            type: type,
+            isAcknowledged: type == 'reminder' ? false : null,
+          );
           _writeController.markAsSaved(
             id: id,
             title: title,
@@ -275,6 +300,7 @@ class _NoteWriteScreenState extends State<NoteWriteScreen> with WidgetsBindingOb
             mood: mood,
             pinned: pinned,
             time: time,
+            type: type,
           );
         }
       } catch (e) {
@@ -292,14 +318,24 @@ class _NoteWriteScreenState extends State<NoteWriteScreen> with WidgetsBindingOb
     final mood = _writeController.selectedMood;
     final pinned = _writeController.isPinned;
     final tags = _writeController.tags;
+    final type = _writeController.selectedType;
 
     if (_writeController.isDirty) {
       _isExplicitlySavingOrDeleting = true;
       try {
         if (id == null) {
-          await _noteService.addEntry(title, content, mood, tags, isPinned: pinned);
+          await _noteService.addEntry(title, content, mood, tags, isPinned: pinned, type: type);
         } else {
-          await _noteService.updateEntry(id, title, content, mood, tags, isPinned: pinned);
+          await _noteService.updateEntry(
+            id,
+            title,
+            content,
+            mood,
+            tags,
+            isPinned: pinned,
+            type: type,
+            isAcknowledged: type == 'reminder' ? false : null,
+          );
         }
       } catch (e) {
         debugPrint('Error auto-creating/updating note on pop: $e');
@@ -458,6 +494,10 @@ class _NoteWriteScreenState extends State<NoteWriteScreen> with WidgetsBindingOb
                   Divider(color: AppTheme.borderColor(context), height: 1),
                   const VGapMd(),
                   NoteContentField(controller: _writeController),
+                  const VGapMd(),
+                  Divider(color: AppTheme.borderColor(context), height: 1),
+                  const VGapMd(),
+                  NoteTypeSelector(controller: _writeController),
                   const VGapXl(),
                 ],
               ),
@@ -740,6 +780,98 @@ class NoteMoodSelector extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class NoteTypeSelector extends StatelessWidget {
+  final NoteWriteController controller;
+
+  const NoteTypeSelector({
+    super.key,
+    required this.controller,
+  });
+
+  static const List<({String value, String label, IconData icon})> _visibleTypes = [
+    (value: 'note', label: 'Note', icon: Icons.notes_rounded),
+    (value: 'reminder', label: 'Reminder', icon: Icons.notifications_active_outlined),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        return Row(
+          children: [
+            for (int i = 0; i < _visibleTypes.length; i++) ...[
+              if (i > 0) const HGapSm(),
+              _NoteTypeChip(
+                label: _visibleTypes[i].label,
+                icon: _visibleTypes[i].icon,
+                isSelected: controller.selectedType == _visibleTypes[i].value,
+                onTap: () => controller.updateType(_visibleTypes[i].value),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _NoteTypeChip extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _NoteTypeChip({
+    required this.label,
+    required this.icon,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppTheme.primaryAccentColor(context);
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? accent.withValues(alpha: 0.14)
+              : AppTheme.surface(context).withValues(alpha: 0.4),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: isSelected ? accent : AppTheme.borderColor(context),
+            width: isSelected ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color: isSelected ? accent : AppTheme.textSecondaryColor(context),
+            ),
+            const HGapXs(),
+            Text(
+              label,
+              style: AppTheme.bodySmall.copyWith(
+                color: isSelected ? accent : AppTheme.textSecondaryColor(context),
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -1,9 +1,10 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 import 'package:log/core/core_ui.dart';
 import 'package:log/core/core_services.dart';
 import '../models/budget.dart';
+import '../screens/manage_labels_screen.dart';
 import '../services/budget_service.dart';
 
 /// Tag definition for expense categories
@@ -16,6 +17,8 @@ class _ExpenseTag {
 }
 
 IconData _getIconDataByName(String name) {
+  final mapped = HourLogLabelConfig.iconMap[name];
+  if (mapped != null) return mapped;
   switch (name) {
     case 'flight_rounded': return Icons.flight_rounded;
     case 'fastfood_rounded': return Icons.fastfood_rounded;
@@ -86,6 +89,8 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
 
   String _selectedPaymentMethod = 'PNB';
   List<String> _paymentMethods = ['PNB'];
+  Map<String, Color> _paymentMethodColors = const {};
+  Map<String, String> _paymentMethodIconNames = const {};
   bool _isLoadingPaymentMethods = true;
 
   @override
@@ -144,6 +149,18 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
     final rawModes = List<Map<String, dynamic>>.from(results[1] as List);
     rawModes.sort((a, b) => (b['count'] as int? ?? 0).compareTo(a['count'] as int? ?? 0));
     final modes = rawModes.map((item) => item['label'] as String).toList();
+    final modeColors = <String, Color>{
+      for (final item in rawModes)
+        if (item['label'] is String && item['color'] is int)
+          item['label'] as String: Color(item['color'] as int),
+    };
+    final modeIconNames = <String, String>{
+      for (final item in rawModes)
+        if (item['label'] is String &&
+            item['icon'] is String &&
+            (item['icon'] as String).isNotEmpty)
+          item['label'] as String: item['icon'] as String,
+    };
 
     final fetchedBudgets = results[2] as List<Budget>;
 
@@ -153,6 +170,8 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
       _initializeSelectedTag();
 
       _paymentMethods = modes;
+      _paymentMethodColors = modeColors;
+      _paymentMethodIconNames = modeIconNames;
       _isLoadingPaymentMethods = false;
       if (widget.existingTransaction == null && modes.isNotEmpty) {
         _selectedPaymentMethod = modes.contains('PNB') ? 'PNB' : modes.first;
@@ -171,9 +190,23 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
       final list = await _cacheService.getPaymentModes();
       list.sort((a, b) => (b['count'] as int? ?? 0).compareTo(a['count'] as int? ?? 0));
       final modes = list.map((item) => item['label'] as String).toList();
+      final modeColors = <String, Color>{
+        for (final item in list)
+          if (item['label'] is String && item['color'] is int)
+            item['label'] as String: Color(item['color'] as int),
+      };
+      final modeIconNames = <String, String>{
+        for (final item in list)
+          if (item['label'] is String &&
+              item['icon'] is String &&
+              (item['icon'] as String).isNotEmpty)
+            item['label'] as String: item['icon'] as String,
+      };
       if (mounted) {
         setState(() {
           _paymentMethods = modes;
+          _paymentMethodColors = modeColors;
+          _paymentMethodIconNames = modeIconNames;
           _isLoadingPaymentMethods = false;
           if (widget.existingTransaction == null && modes.isNotEmpty) {
             _selectedPaymentMethod = modes.contains('PNB') ? 'PNB' : modes.first;
@@ -601,6 +634,16 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
     );
   }
 
+  Future<void> _openManageCategories() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ManageLabelsScreen(initialTab: 1),
+      ),
+    );
+    await _loadExpenseTags();
+  }
+
   Widget _buildAmountInput() {
     return AppTitleInput(
       controller: _amountController,
@@ -609,11 +652,9 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
       hintText: 'e.g. 250.00',
       icon: Icons.currency_rupee_rounded,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      trailing: AppBinaryToggle(
-        value: _isExpense,
+      trailing: _DebitCreditToggle(
+        isDebit: _isExpense,
         onChanged: _onExpenseTypeChanged,
-        trueLabel: 'Debit',
-        falseLabel: 'Credit',
       ),
     );
   }
@@ -668,14 +709,24 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
           child: Row(
             children: _paymentMethods.map((method) {
               final isSelected = currentSelected == method;
+              final modeColor = _paymentMethodColors[method] ?? AppTheme.primaryColor;
+              final iconName = _paymentMethodIconNames[method];
+              final iconColor =
+                  isSelected ? modeColor : modeColor.withValues(alpha: 0.75);
               return Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: ChoiceChip(
-                  avatar: Icon(
-                    _getPaymentMethodIcon(method),
-                    size: 14,
-                    color: isSelected ? AppTheme.primaryAccentColor(context) : AppTheme.textSecondaryColor(context),
-                  ),
+                  avatar: iconName != null
+                      ? HourLogLabelConfig.buildSymbol(
+                          iconName,
+                          size: 14,
+                          color: iconColor,
+                        )
+                      : Icon(
+                          _getPaymentMethodIcon(method),
+                          size: 14,
+                          color: iconColor,
+                        ),
                   label: Text(method),
                   selected: isSelected,
                   onSelected: (selected) {
@@ -685,14 +736,18 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                       });
                     }
                   },
-                  selectedColor: AppTheme.segmentedSelectedBgColor(context),
-                  backgroundColor: AppTheme.surface(context).withValues(alpha: 0.25),
+                  selectedColor: modeColor.withValues(alpha: 0.16),
+                  backgroundColor: modeColor.withValues(alpha: 0.06),
                   side: BorderSide(
-                    color: isSelected ? AppTheme.primaryColor : AppTheme.borderColor(context),
+                    color: isSelected
+                        ? modeColor
+                        : modeColor.withValues(alpha: 0.25),
                     width: 1.2,
                   ),
                   labelStyle: TextStyle(
-                    color: isSelected ? AppTheme.primaryAccentColor(context) : AppTheme.textSecondaryColor(context),
+                    color: isSelected
+                        ? modeColor
+                        : AppTheme.textSecondaryColor(context),
                     fontSize: 12,
                     fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                   ),
@@ -816,6 +871,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                               tags: _expenseTags,
                               initialSelectedIndex: _selectedTagIndex,
                               onTagSelected: _onTagSelected,
+                              onManageTap: _openManageCategories,
                             ),
                           const VGapLg(),
                           _buildAmountInput(),
@@ -890,11 +946,13 @@ class _TagSelector extends StatefulWidget {
   final List<_ExpenseTag> tags;
   final int? initialSelectedIndex;
   final ValueChanged<int> onTagSelected;
+  final VoidCallback? onManageTap;
 
   const _TagSelector({
     required this.tags,
     required this.initialSelectedIndex,
     required this.onTagSelected,
+    this.onManageTap,
   });
 
   @override
@@ -927,62 +985,288 @@ class _TagSelectorState extends State<_TagSelector> {
     widget.onTagSelected(index);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      physics: const BouncingScrollPhysics(),
-      child: Row(
-        children: List.generate(widget.tags.length, (index) {
-          final tag = widget.tags[index];
-          final isSelected = _selectedIndex == index;
+  double _measureBeveledChipWidth(String label, TextDirection textDirection) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: AppTheme.bodyMedium.copyWith(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      maxLines: 1,
+      textDirection: textDirection,
+    )..layout();
+    // 12 left + 16 icon + 4 gap + text + 12 right + 2 border buffer
+    return 46 + painter.width;
+  }
 
-          return Padding(
-            padding: EdgeInsets.only(right: index < widget.tags.length - 1 ? 12 : 0),
-            child: GestureDetector(
-              onTap: () => _handleTagTap(index),
+  List<int> _computeTwoRowIndices(
+    double maxWidth,
+    TextDirection textDirection,
+  ) {
+    if (widget.tags.isEmpty) return const [];
+    const spacing = 8.0;
+    final moreWidth = _measureBeveledChipWidth('more', textDirection);
+    final manageWidth = _measureBeveledChipWidth('Manage', textDirection);
+
+    // First check if all tags + Manage fit in 2 rows without a 'more' chip.
+    int row = 1;
+    double used = 0;
+    bool allFit = true;
+    for (int i = 0; i < widget.tags.length; i++) {
+      final w = _measureBeveledChipWidth(widget.tags[i].label, textDirection);
+      final needed = used == 0 ? w : spacing + w;
+      if (used + needed <= maxWidth) {
+        used += needed;
+      } else if (row == 1) {
+        row = 2;
+        used = w;
+      } else {
+        allFit = false;
+        break;
+      }
+    }
+    if (allFit) {
+      if (row == 1) {
+        if (used + spacing + manageWidth <= maxWidth ||
+            manageWidth <= maxWidth) {
+          return List<int>.generate(widget.tags.length, (i) => i);
+        }
+      } else if (used + spacing + manageWidth <= maxWidth) {
+        return List<int>.generate(widget.tags.length, (i) => i);
+      }
+    }
+
+    // Reserve space for 'more' chip at the end of row 2.
+    row = 1;
+    used = 0;
+    final visible = <int>[];
+    for (int i = 0; i < widget.tags.length; i++) {
+      final w = _measureBeveledChipWidth(widget.tags[i].label, textDirection);
+      final needed = used == 0 ? w : spacing + w;
+      if (row == 1) {
+        if (used + needed <= maxWidth) {
+          used += needed;
+          visible.add(i);
+        } else {
+          row = 2;
+          if (w + spacing + moreWidth <= maxWidth) {
+            used = w;
+            visible.add(i);
+          } else {
+            break;
+          }
+        }
+      } else {
+        if (used + needed + spacing + moreWidth <= maxWidth) {
+          used += needed;
+          visible.add(i);
+        } else {
+          break;
+        }
+      }
+    }
+
+    final sel = _selectedIndex;
+    if (sel != null &&
+        sel >= 0 &&
+        sel < widget.tags.length &&
+        !visible.contains(sel) &&
+        visible.isNotEmpty) {
+      visible[visible.length - 1] = sel;
+    }
+    return visible;
+  }
+
+  Future<void> _openAllCategoriesSheet() async {
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => DraggableScrollableSheet(
+        initialChildSize: 0.5,
+        minChildSize: 0.35,
+        maxChildSize: 0.85,
+        expand: false,
+        builder: (sheetContext, scrollController) {
+          final borderColor = AppTheme.borderColor(sheetContext);
+          return Container(
+            decoration: BoxDecoration(
+              color: AppTheme.surface(sheetContext),
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(24)),
+              border: Border.all(color: borderColor),
+            ),
+            child: SingleChildScrollView(
+              controller: scrollController,
+              padding: EdgeInsets.fromLTRB(
+                20,
+                14,
+                20,
+                MediaQuery.paddingOf(sheetContext).bottom + 24,
+              ),
               child: Column(
-                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? tag.color
-                          : AppTheme.subtleFillColor(context),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: isSelected
-                            ? tag.color
-                            : AppTheme.borderColor(context),
-                        width: isSelected ? 1.8 : 1,
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: borderColor,
+                        borderRadius: BorderRadius.circular(2),
                       ),
                     ),
-                    child: Icon(
-                      tag.icon,
-                      size: 18,
-                      color: isSelected ? Colors.white : AppTheme.textSecondaryColor(context).withValues(alpha: 0.6),
+                  ),
+                  const VGapMd(),
+                  Center(
+                    child: Text(
+                      'Select Category',
+                      style: AppTheme.headingSmall
+                          .copyWith(fontWeight: FontWeight.bold),
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    tag.label,
-                    style: AppTheme.bodySmall.copyWith(
-                      fontSize: 8,
-                      fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                      color: isSelected
-                          ? AppTheme.textPrimaryColor(context)
-                          : AppTheme.textSecondaryColor(context).withValues(alpha: 0.6),
-                    ),
+                  const VGapLg(),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ...List.generate(widget.tags.length, (index) {
+                        final tag = widget.tags[index];
+                        return _buildBeveledChip(
+                          sheetContext,
+                          label: tag.label,
+                          icon: tag.icon,
+                          color: tag.color,
+                          isSelected: _selectedIndex == index,
+                          onTap: () => Navigator.pop(sheetContext, index),
+                        );
+                      }),
+                      if (widget.onManageTap != null)
+                        _buildBeveledChip(
+                          sheetContext,
+                          label: 'Manage',
+                          icon: Icons.tune_rounded,
+                          color: AppTheme.textSecondaryColor(sheetContext),
+                          isSelected: false,
+                          onTap: () {
+                            Navigator.pop(sheetContext);
+                            widget.onManageTap!();
+                          },
+                        ),
+                    ],
                   ),
                 ],
               ),
             ),
           );
-        }),
+        },
       ),
+    );
+    if (picked != null && mounted) {
+      _handleTagTap(picked);
+    }
+  }
+
+  Widget _buildBeveledChip(
+    BuildContext context, {
+    required String label,
+    required IconData icon,
+    required Color color,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: ShapeDecoration(
+          color: isSelected
+              ? color.withValues(alpha: 0.16)
+              : AppTheme.subtleFillColor(context),
+          shape: BeveledRectangleBorder(
+            borderRadius: BorderRadius.circular(7),
+            side: isSelected
+                ? BorderSide(
+                    color: color.withValues(alpha: 0.35),
+                    width: 1,
+                  )
+                : BorderSide.none,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color: isSelected ? color : color.withValues(alpha: 0.75),
+            ),
+            const HGapXs(),
+            Text(
+              label,
+              style: AppTheme.bodyMedium.copyWith(
+                color: isSelected
+                    ? AppTheme.textPrimaryColor(context)
+                    : AppTheme.textSecondaryColor(context),
+                fontSize: 13,
+                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final visibleIndices = _computeTwoRowIndices(
+          constraints.maxWidth,
+          Directionality.of(context),
+        );
+        final showMore = visibleIndices.length < widget.tags.length;
+
+        return Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ...visibleIndices.map((index) {
+              final tag = widget.tags[index];
+              return _buildBeveledChip(
+                context,
+                label: tag.label,
+                icon: tag.icon,
+                color: tag.color,
+                isSelected: _selectedIndex == index,
+                onTap: () => _handleTagTap(index),
+              );
+            }),
+            if (showMore)
+              _buildBeveledChip(
+                context,
+                label: 'more',
+                icon: Icons.keyboard_arrow_down_rounded,
+                color: AppTheme.textSecondaryColor(context),
+                isSelected: false,
+                onTap: _openAllCategoriesSheet,
+              )
+            else if (widget.onManageTap != null)
+              _buildBeveledChip(
+                context,
+                label: 'Manage',
+                icon: Icons.tune_rounded,
+                color: AppTheme.textSecondaryColor(context),
+                isSelected: false,
+                onTap: widget.onManageTap!,
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -1251,6 +1535,85 @@ class _TimePickerButton extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DebitCreditToggle extends StatelessWidget {
+  final bool isDebit;
+  final ValueChanged<bool> onChanged;
+
+  const _DebitCreditToggle({
+    required this.isDebit,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: AppTheme.subtleFillColor(context),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.borderColor(context)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _DebitCreditSegment(
+            label: 'Debit',
+            isSelected: isDebit,
+            activeColor: AppTheme.errorColor,
+            onTap: () => onChanged(true),
+          ),
+          _DebitCreditSegment(
+            label: 'Credit',
+            isSelected: !isDebit,
+            activeColor: AppTheme.successColor,
+            onTap: () => onChanged(false),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DebitCreditSegment extends StatelessWidget {
+  final String label;
+  final bool isSelected;
+  final Color activeColor;
+  final VoidCallback onTap;
+
+  const _DebitCreditSegment({
+    required this.label,
+    required this.isSelected,
+    required this.activeColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(9),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: isSelected ? activeColor : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: isSelected
+                ? Colors.white
+                : AppTheme.textSecondaryColor(context),
+          ),
         ),
       ),
     );

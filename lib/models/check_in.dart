@@ -8,6 +8,12 @@ class CheckIn {
   final String? subTaskName;
   final bool? _skipped;
 
+  /// Snapshot values captured at log time so history does not change when the
+  /// parent activity is later edited.
+  final double? pointsAwarded;
+  final String? activityName;
+  final String? symbol;
+
   CheckIn({
     required this.id,
     required this.activityId,
@@ -15,6 +21,9 @@ class CheckIn {
     required this.checked,
     this.subTaskName,
     bool? skipped = false,
+    this.pointsAwarded,
+    this.activityName,
+    this.symbol,
   }) : _skipped = skipped;
 
   bool get skipped => _skipped ?? false;
@@ -29,6 +38,9 @@ class CheckIn {
       'checked': checked ? 1 : 0,
       'skipped': skipped ? 1 : 0,
       'subTaskName': subTaskName,
+      'pointsAwarded': pointsAwarded,
+      'activityName': activityName,
+      'symbol': symbol,
     };
   }
 
@@ -40,6 +52,9 @@ class CheckIn {
       checked: map['checked'] == 1 || map['checked'] == true,
       skipped: map['skipped'] == 1 || map['skipped'] == true,
       subTaskName: map['subTaskName'] as String?,
+      pointsAwarded: (map['pointsAwarded'] as num?)?.toDouble(),
+      activityName: map['activityName'] as String?,
+      symbol: map['symbol'] as String?,
     );
   }
 
@@ -52,6 +67,9 @@ class CheckIn {
     bool? checked,
     String? subTaskName,
     bool? skipped,
+    double? pointsAwarded,
+    String? activityName,
+    String? symbol,
   }) {
     return CheckIn(
       id: id ?? this.id,
@@ -60,6 +78,9 @@ class CheckIn {
       checked: checked ?? this.checked,
       subTaskName: subTaskName ?? this.subTaskName,
       skipped: skipped ?? this.skipped,
+      pointsAwarded: pointsAwarded ?? this.pointsAwarded,
+      activityName: activityName ?? this.activityName,
+      symbol: symbol ?? this.symbol,
     );
   }
 }

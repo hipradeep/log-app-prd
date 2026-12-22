@@ -1,5 +1,7 @@
+import 'dart:io' show Platform;
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
@@ -81,6 +83,105 @@ class NotificationService {
   );
 
   /// Initialize the notification service
+  static const MethodChannel _activityReminderChannel =
+      MethodChannel('com.pradeepapp.log/activity_reminder');
+
+  /// Activity id from the reminder notification that launched the app, if any.
+  static Future<String?> getInitialActivityReminderId() async {
+    if (!Platform.isAndroid) return null;
+    try {
+      return await _activityReminderChannel
+          .invokeMethod<String>('getInitialActivityReminderId');
+    } catch (e) {
+      debugPrint('getInitialActivityReminderId error: $e');
+      return null;
+    }
+  }
+
+  /// Registers a handler for reminder taps while the app is already running.
+  static void setActivityReminderTapHandler(
+    void Function(String activityId) onTap,
+  ) {
+    if (!Platform.isAndroid) return;
+    _activityReminderChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onActivityReminderTap' && call.arguments is String) {
+        onTap(call.arguments as String);
+      }
+    });
+  }
+
+  static const MethodChannel _timerNativeChannel =
+      MethodChannel('com.pradeepapp.log/timer_notification');
+
+  /// Handles pause/resume/stop coming from the native timer notification.
+  static Future<void> _handleNativeTimerAction(MethodCall call) async {
+    if (call.method != 'onTimerAction') return;
+    final args = call.arguments is Map
+        ? Map<String, dynamic>.from(call.arguments as Map)
+        : <String, dynamic>{};
+    final action = args['action'] as String?;
+    debugPrint('Native timer action: $action');
+    switch (action) {
+      case 'pause_session':
+        await _handlePauseAction();
+        break;
+      case 'resume_session':
+        await _handleResumeAction();
+        break;
+      case 'stop_session':
+        await _handleCancelAction();
+        break;
+    }
+  }
+
+  /// Shows the native ongoing countdown notification (custom style).
+  static Future<void> showSessionTimerNotification({
+    required String title,
+    required String subtitle,
+    required int remainingSeconds,
+  }) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _timerNativeChannel.invokeMethod('showNotification', {
+        'title': title,
+        'subtitle': subtitle,
+        'remainingSeconds': remainingSeconds,
+        'isRunning': true,
+      });
+    } catch (e) {
+      debugPrint('showSessionTimerNotification error: $e');
+    }
+  }
+
+  /// Shows the native paused timer notification (static remaining time).
+  static Future<void> showSessionPausedNotification({
+    required String title,
+    required String subtitle,
+    required int remainingSeconds,
+  }) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _timerNativeChannel.invokeMethod('showNotification', {
+        'title': title,
+        'subtitle': subtitle,
+        'remainingSeconds': remainingSeconds,
+        'isRunning': false,
+      });
+    } catch (e) {
+      debugPrint('showSessionPausedNotification error: $e');
+    }
+  }
+
+  /// Dismisses the native timer notification.
+  static Future<void> dismissSessionTimerNotification() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _timerNativeChannel.invokeMethod('dismissNotification');
+    } catch (e) {
+      debugPrint('dismissSessionTimerNotification error: $e');
+    }
+  }
+
   static Future<void> init() async {
     try {
       await _initializeTimeZone();
@@ -100,6 +201,8 @@ class NotificationService {
         onDidReceiveNotificationResponse: _handleNotificationResponse,
         onDidReceiveBackgroundNotificationResponse: onNotificationActionCallback,
       );
+
+      _timerNativeChannel.setMethodCallHandler(_handleNativeTimerAction);
     } catch (e, s) {
       debugPrint('NotificationService init error: $e\n$s');
     }

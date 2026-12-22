@@ -80,18 +80,22 @@ class CheckInService {
   Future<List<CheckIn>> getCheckInsForMonth(int year, int month) async {
     final firstDay = DateTime(year, month, 1);
     final nextMonthFirstDay = DateTime(year, month + 1, 1);
+    return getCheckInsForRange(firstDay, nextMonthFirstDay);
+  }
+
+  Future<List<CheckIn>> getCheckInsForRange(DateTime start, DateTime end) async {
     final db = await (await _db).database;
     final rows = await db.query(
       'check_ins',
       where: 'timestamp >= ? AND timestamp < ?',
-      whereArgs: [
-        firstDay.millisecondsSinceEpoch,
-        nextMonthFirstDay.millisecondsSinceEpoch,
-      ],
+      whereArgs: [start.millisecondsSinceEpoch, end.millisecondsSinceEpoch],
       orderBy: 'timestamp ASC',
     );
     return rows.map((r) => CheckIn.fromMap(r['id'] as String, r)).toList();
   }
+
+  Stream<List<CheckIn>> getCheckInsStreamForRange(DateTime start, DateTime end) =>
+      _queryStream(() => getCheckInsForRange(start, end));
 
   Stream<List<CheckIn>> getCheckInsStreamForMonth(int year, int month) =>
       _queryStream(() => getCheckInsForMonth(year, month));
@@ -149,6 +153,13 @@ class CheckInService {
     }
 
     final id = IdUtils.generateId();
+    final activityRows = await db.query(
+      'activities',
+      where: 'id = ?',
+      whereArgs: [activityId],
+      limit: 1,
+    );
+    final activityData = activityRows.isNotEmpty ? activityRows.first : null;
     final checkIn = CheckIn(
       id: id,
       activityId: activityId,
@@ -156,6 +167,9 @@ class CheckInService {
       checked: checked,
       skipped: skipped,
       subTaskName: subTaskName,
+      pointsAwarded: (activityData?['points'] as num?)?.toDouble(),
+      activityName: activityData?['name'] as String?,
+      symbol: activityData?['symbolValue'] as String?,
     );
     await db.insert('check_ins', checkIn.toMap());
     DatabaseService.instance.notifyDataChanged('check_ins');

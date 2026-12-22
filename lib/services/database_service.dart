@@ -61,7 +61,7 @@ class DatabaseService {
 
     return openDatabase(
       path,
-      version: 7,
+      version: 9,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
       // Enable WAL mode for better concurrent read performance
@@ -99,6 +99,7 @@ class DatabaseService {
         points           INTEGER NOT NULL DEFAULT 10,
         weight           REAL NOT NULL DEFAULT 1.0,
         focusDuration    INTEGER NOT NULL DEFAULT 25,
+        defaultDurationMinutes INTEGER,
         isPomodoroFocusEnabled INTEGER NOT NULL DEFAULT 0,
         pausedAt         INTEGER,
         resumeAt         INTEGER,
@@ -134,6 +135,9 @@ class DatabaseService {
         checked     INTEGER NOT NULL DEFAULT 0,
         skipped     INTEGER NOT NULL DEFAULT 0,
         subTaskName TEXT,
+        pointsAwarded REAL,
+        activityName TEXT,
+        symbol      TEXT,
         FOREIGN KEY (activityId) REFERENCES activities(id) ON DELETE CASCADE
       )
     ''');
@@ -245,12 +249,19 @@ class DatabaseService {
       )
     ''');
 
+    _addV9Tables(batch);
+
     // Indexes for common offline queries
     batch.execute('CREATE INDEX idx_checkins_activity_timestamp ON check_ins(activityId, timestamp)');
     batch.execute('CREATE INDEX idx_tasks_activity_timestamp ON tasks(activityId, timestamp)');
     batch.execute('CREATE INDEX idx_transactions_budget_expense ON transactions(budgetId, expenseDate)');
     batch.execute('CREATE INDEX idx_pomodoro_sessions_started_at ON pomodoro_sessions(startedAt DESC)');
     batch.execute('CREATE INDEX idx_day_plans_date_completed ON day_plans(dateKey, isCompleted)');
+    batch.execute('CREATE INDEX idx_fasting_start_time ON fasting_entries(startTime DESC)');
+    batch.execute('CREATE INDEX idx_hour_log_end_time ON hour_log_entries(endTime DESC)');
+    batch.execute('CREATE INDEX idx_udhar_contact_created ON udhar_entries(contactId, createdAt DESC)');
+    batch.execute('CREATE INDEX idx_sticky_updated_at ON sticky_reminders(updatedAt DESC)');
+    batch.execute('CREATE INDEX idx_rules_updated_at ON rules_secrets(updatedAt DESC)');
 
     await batch.commit(noResult: true);
   }
@@ -289,6 +300,17 @@ class DatabaseService {
       await _addColumnIfMissing(db, 'activities', 'resumeAt', 'resumeAt INTEGER');
       await _addColumnIfMissing(db, 'budgets', 'updatedAt', 'updatedAt INTEGER');
       await _createPhase2Tables(db);
+    }
+
+    if (oldVersion < 8) {
+      await _addColumnIfMissing(db, 'check_ins', 'pointsAwarded', 'pointsAwarded REAL');
+      await _addColumnIfMissing(db, 'check_ins', 'activityName', 'activityName TEXT');
+      await _addColumnIfMissing(db, 'check_ins', 'symbol', 'symbol TEXT');
+    }
+
+    if (oldVersion < 9) {
+      await _addColumnIfMissing(db, 'activities', 'defaultDurationMinutes', 'defaultDurationMinutes INTEGER');
+      await _createV9Tables(db);
     }
   }
 
@@ -378,4 +400,99 @@ class DatabaseService {
 
     await batch.commit(noResult: true);
   }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // v9 tables (feature parity with log_app_firebase)
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /// Adds v9 table statements to an existing [batch] (used by [_onCreate]).
+  void _addV9Tables(Batch batch) {
+    for (final statement in _v9Statements) {
+      batch.execute(statement);
+    }
+  }
+
+  /// Creates v9 tables with a fresh batch (used by [_onUpgrade]).
+  Future<void> _createV9Tables(Database db) async {
+    final batch = db.batch();
+    _addV9Tables(batch);
+    await batch.commit(noResult: true);
+  }
+
+  static const List<String> _v9Statements = [
+    '''
+      CREATE TABLE IF NOT EXISTS fasting_entries (
+        id        TEXT PRIMARY KEY,
+        startTime INTEGER NOT NULL,
+        endTime   INTEGER,
+        goalHours INTEGER NOT NULL DEFAULT 16
+      )
+    ''',
+    '''
+      CREATE TABLE IF NOT EXISTS hour_log_entries (
+        id         TEXT PRIMARY KEY,
+        label      TEXT NOT NULL,
+        source     TEXT NOT NULL DEFAULT 'manual',
+        appName    TEXT,
+        activityId TEXT,
+        startTime  INTEGER NOT NULL,
+        endTime    INTEGER NOT NULL,
+        note       TEXT,
+        createdAt  INTEGER,
+        updatedAt  INTEGER
+      )
+    ''',
+    '''
+      CREATE TABLE IF NOT EXISTS contacts (
+        id               TEXT PRIMARY KEY,
+        name             TEXT NOT NULL,
+        phone            TEXT,
+        upiId            TEXT,
+        avatarColorIndex INTEGER NOT NULL DEFAULT 0,
+        createdAt        INTEGER NOT NULL
+      )
+    ''',
+    '''
+      CREATE TABLE IF NOT EXISTS udhar_entries (
+        id            TEXT PRIMARY KEY,
+        contactId     TEXT NOT NULL,
+        transactionId TEXT,
+        direction     TEXT NOT NULL,
+        amount        REAL NOT NULL,
+        settledAmount REAL NOT NULL DEFAULT 0,
+        status        TEXT NOT NULL DEFAULT 'pending',
+        dueDate       INTEGER,
+        notes         TEXT,
+        createdAt     INTEGER NOT NULL,
+        settledAt     INTEGER
+      )
+    ''',
+    '''
+      CREATE TABLE IF NOT EXISTS sticky_reminders (
+        id             TEXT PRIMARY KEY,
+        title          TEXT NOT NULL DEFAULT '',
+        content        TEXT NOT NULL DEFAULT '',
+        colorIndex     INTEGER NOT NULL DEFAULT 0,
+        isAcknowledged INTEGER NOT NULL DEFAULT 0,
+        acknowledgedAt INTEGER,
+        createdAt      INTEGER NOT NULL,
+        updatedAt      INTEGER NOT NULL
+      )
+    ''',
+    '''
+      CREATE TABLE IF NOT EXISTS rules_secrets (
+        id        TEXT PRIMARY KEY,
+        title     TEXT NOT NULL DEFAULT '',
+        content   TEXT NOT NULL DEFAULT '',
+        isPinned  INTEGER NOT NULL DEFAULT 0,
+        createdAt INTEGER NOT NULL,
+        updatedAt INTEGER NOT NULL
+      )
+    ''',
+    'CREATE INDEX IF NOT EXISTS idx_fasting_start_time ON fasting_entries(startTime DESC)',
+    'CREATE INDEX IF NOT EXISTS idx_hour_log_end_time ON hour_log_entries(endTime DESC)',
+    'CREATE INDEX IF NOT EXISTS idx_udhar_contact_created ON udhar_entries(contactId, createdAt DESC)',
+    'CREATE INDEX IF NOT EXISTS idx_sticky_updated_at ON sticky_reminders(updatedAt DESC)',
+    'CREATE INDEX IF NOT EXISTS idx_rules_updated_at ON rules_secrets(updatedAt DESC)',
+  ];
 }

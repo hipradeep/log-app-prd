@@ -3,7 +3,6 @@ import 'package:permission_handler/permission_handler.dart';
 import '../theme/app_theme.dart';
 import '../widgets/full_screen_page.dart';
 import '../widgets/app_spacers.dart';
-import '../services/notification_transaction_service.dart';
 import 'main_navigation_screen.dart';
 
 class PermissionScreen extends StatefulWidget {
@@ -15,7 +14,6 @@ class PermissionScreen extends StatefulWidget {
 
 class _PermissionScreenState extends State<PermissionScreen> with WidgetsBindingObserver {
   bool _isNotificationGranted = false;
-  bool _isScannerGranted = false;
   bool _isChecking = false;
 
   @override
@@ -40,11 +38,9 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
 
   Future<void> _checkPermissions() async {
     final notificationStatus = await Permission.notification.status;
-    final scannerStatus = await NotificationTransactionService.isPermissionGranted();
     if (mounted) {
       setState(() {
         _isNotificationGranted = notificationStatus.isGranted;
-        _isScannerGranted = scannerStatus;
       });
     }
   }
@@ -65,34 +61,16 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
     }
   }
 
-  Future<void> _requestScannerPermission() async {
-    setState(() => _isChecking = true);
-    try {
-      await NotificationTransactionService.requestPermission();
-    } catch (_) {
-      // Fail silently
-    } finally {
-      if (mounted) setState(() => _isChecking = false);
-    }
-  }
-
-  void _navigateToMain() async {
-    if (_isScannerGranted) {
-      await NotificationTransactionService.startService();
-    }
-    if (mounted) {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (context) => const MainNavigationScreen()),
-      );
-    }
+  void _navigateToMain() {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (context) => const MainNavigationScreen()),
+    );
   }
 
   void _handlePrimaryAction() {
     if (!_isNotificationGranted) {
       _requestPushNotificationPermission();
-    } else if (!_isScannerGranted) {
-      _requestScannerPermission();
     } else {
       _navigateToMain();
     }
@@ -109,14 +87,6 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
           isGranted: _isNotificationGranted,
           onTap: _requestPushNotificationPermission,
         ),
-        const VGapMd(),
-        _PermissionCard(
-          title: 'Transaction Scanner',
-          description: 'LOG reads incoming transaction alerts locally on your device to automatically import expenses into your active budgets.',
-          icon: Icons.receipt_long_rounded,
-          isGranted: _isScannerGranted,
-          onTap: _requestScannerPermission,
-        ),
       ],
     );
   }
@@ -125,10 +95,8 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
     final String buttonText;
     if (allConfigured) {
       buttonText = 'Continue to LOG';
-    } else if (!_isNotificationGranted) {
-      buttonText = 'Enable Push Notifications';
     } else {
-      buttonText = 'Enable Transaction Scanner';
+      buttonText = 'Enable Push Notifications';
     }
 
     return Column(
@@ -172,7 +140,7 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
   @override
   Widget build(BuildContext context) {
     Theme.of(context);
-    final allConfigured = _isNotificationGranted && _isScannerGranted;
+    final allConfigured = _isNotificationGranted;
 
     return FullScreenPage(
       showScaffold: true,

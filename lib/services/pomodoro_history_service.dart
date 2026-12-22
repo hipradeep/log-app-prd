@@ -4,6 +4,8 @@ import '../models/focus_session.dart';
 import '../utils/id_utils.dart';
 import 'database_service.dart';
 
+export '../models/focus_session.dart';
+
 /// Stores Pomodoro focus sessions in SQLite `pomodoro_sessions`.
 ///
 /// Offline adaptation of Firebase `PomodoroHistoryService`. Instance methods
@@ -85,6 +87,21 @@ class PomodoroHistoryService {
   Stream<List<FocusSession>> watchSessionsList({int limit = 50}) =>
       _pollStream(() => getSessions(limit: limit));
 
+  Future<List<FocusSession>> getSessionsSince(DateTime since) async {
+    final db = await _database;
+    final sinceMs = since.millisecondsSinceEpoch;
+    final rows = await db.query(
+      'pomodoro_sessions',
+      where: 'startedAt >= ? OR completedAt >= ?',
+      whereArgs: [sinceMs, sinceMs],
+      orderBy: 'startedAt DESC',
+    );
+    return rows.map((r) => FocusSession.fromMap(r['id'] as String, r)).toList();
+  }
+
+  Stream<List<FocusSession>> watchSessionsSinceList(DateTime since) =>
+      _pollStream(() => getSessionsSince(since));
+
   Future<void> deleteSessionById(String id) async {
     final db = await _database;
     await db.delete('pomodoro_sessions', where: 'id = ?', whereArgs: [id]);
@@ -116,6 +133,9 @@ class PomodoroHistoryService {
 
   static Stream<List<FocusSession>> watchSessions({int limit = 50}) =>
       _shared.watchSessionsList(limit: limit);
+
+  static Stream<List<FocusSession>> watchSessionsSince(DateTime since) =>
+      _shared.watchSessionsSinceList(since);
 
   static Future<void> deleteSession(String id) => _shared.deleteSessionById(id);
 }

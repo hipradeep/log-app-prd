@@ -5,17 +5,61 @@ import 'app_spacers.dart';
 class EditProfileSheet extends StatefulWidget {
   final String initialName;
   final String initialAvatar;
+  final bool isLoggedIn;
+  final String? accountEmail;
+  final String? accountPhotoUrl;
   final Function(String name, String avatar) onSave;
+  final Future<void> Function()? onLogin;
 
   const EditProfileSheet({
     super.key,
     required this.initialName,
     required this.initialAvatar,
+    this.isLoggedIn = false,
+    this.accountEmail,
+    this.accountPhotoUrl,
     required this.onSave,
+    this.onLogin,
   });
 
   @override
   State<EditProfileSheet> createState() => _EditProfileSheetState();
+}
+
+class _AccountAvatar extends StatelessWidget {
+  final String? photoUrl;
+  final double size;
+
+  const _AccountAvatar({required this.photoUrl, required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Icon(
+      Icons.person_rounded,
+      size: size * 0.58,
+      color: AppTheme.primaryAccentColor(context),
+    );
+
+    return Container(
+      width: size,
+      height: size,
+      clipBehavior: Clip.antiAlias,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: AppTheme.primaryColor.withValues(alpha: 0.15),
+        shape: BoxShape.circle,
+      ),
+      child: photoUrl != null && photoUrl!.isNotEmpty
+          ? Image.network(
+              photoUrl!,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => fallback,
+            )
+          : fallback,
+    );
+  }
 }
 
 class _EditProfileSheetState extends State<EditProfileSheet> {
@@ -23,7 +67,7 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
   late String _selectedAvatar;
 
   static const List<String> _avatarOptions = [
-    '🦁', '🦊', '🐼', '🐨', '🦖', '🚀', '💻', '🧠', '⚡', '🌟', '🎨', '✈️'
+    '', '🦁', '🦊', '🐼', '🐨', '🦖', '🚀', '💻', '🧠', '⚡', '🌟', '🎨', '✈️'
   ];
 
   @override
@@ -77,20 +121,71 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
           Text('Edit Profile', style: AppTheme.headingSmall.copyWith(fontWeight: FontWeight.bold)),
           const VGapMd(),
           
-          // Username Field
-          Text('Display Name', style: AppTheme.bodySmall.copyWith(fontWeight: FontWeight.bold)),
-          const VGapSm(),
-          TextField(
-            controller: _nameController,
-            maxLength: 18,
-            style: AppTheme.bodyLarge,
-            decoration: const InputDecoration(
-              hintText: 'Enter your name',
-              counterText: '',
-              contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          if (widget.isLoggedIn) ...[
+            Row(
+              children: [
+                _selectedAvatar.isNotEmpty
+                    ? Container(
+                        width: 34,
+                        height: 34,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryColor.withValues(alpha: 0.15),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Text(
+                          _selectedAvatar,
+                          style: const TextStyle(fontSize: 18),
+                        ),
+                      )
+                    : _AccountAvatar(
+                        photoUrl: widget.accountPhotoUrl,
+                        size: 34,
+                      ),
+                const HGapSm(),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.initialName,
+                        style: AppTheme.bodyLarge.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (widget.accountEmail != null &&
+                          widget.accountEmail!.isNotEmpty)
+                        Text(
+                          widget.accountEmail!,
+                          style: AppTheme.bodySmall.copyWith(
+                            color: AppTheme.textSecondaryColor(context),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ),
-          const VGapMd(),
+            const VGapMd(),
+          ] else ...[
+            Text('Display Name', style: AppTheme.bodySmall.copyWith(fontWeight: FontWeight.bold)),
+            const VGapSm(),
+            TextField(
+              controller: _nameController,
+              maxLength: 18,
+              style: AppTheme.bodyLarge,
+              decoration: const InputDecoration(
+                hintText: 'Enter your name',
+                counterText: '',
+                contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              ),
+            ),
+            const VGapMd(),
+          ],
 
           // Avatar Pick
           Text('Choose Avatar', style: AppTheme.bodySmall.copyWith(fontWeight: FontWeight.bold)),
@@ -115,8 +210,8 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
                     margin: const EdgeInsets.only(right: 10),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: isSelected 
-                          ? AppTheme.primaryColor.withValues(alpha: 0.2) 
+                      color: isSelected
+                          ? AppTheme.primaryColor.withValues(alpha: 0.2)
                           : AppTheme.subtleFillColor(context),
                       shape: BoxShape.circle,
                       border: Border.all(
@@ -124,13 +219,35 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
                         width: 2,
                       ),
                     ),
-                    child: Text(avatar, style: const TextStyle(fontSize: 24)),
+                    child: avatar.isEmpty
+                        ? _AccountAvatar(
+                            photoUrl:
+                                widget.isLoggedIn ? widget.accountPhotoUrl : null,
+                            size: 40,
+                          )
+                        : Text(avatar, style: const TextStyle(fontSize: 24)),
                   ),
                 );
               },
             ),
           ),
           const VGapLg(),
+
+          if (!widget.isLoggedIn && widget.onLogin != null) ...[
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  Navigator.pop(context);
+                  await widget.onLogin!();
+                },
+                icon: const Icon(Icons.login_rounded, size: 18),
+                label: const Text('Sign in with Google'),
+              ),
+            ),
+            const VGapSm(),
+          ],
 
           // Save Button
           SizedBox(
@@ -139,8 +256,9 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
             child: ElevatedButton(
               onPressed: () {
                 final newName = _nameController.text.trim();
-                if (newName.isNotEmpty) {
-                  widget.onSave(newName, _selectedAvatar);
+                final nameToSave = widget.isLoggedIn ? widget.initialName : newName;
+                if (nameToSave.isNotEmpty) {
+                  widget.onSave(nameToSave, _selectedAvatar);
                 }
                 Navigator.pop(context);
               },

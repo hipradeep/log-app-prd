@@ -8,7 +8,6 @@ export '../models/focus_session.dart';
 export '../models/user_profile.dart';
 export '../services/cache_service.dart';
 export '../services/settings_service.dart';
-export '../services/notification_transaction_service.dart';
 export '../services/activity_service.dart';
 export '../services/check_in_service.dart';
 export '../services/day_plan_service.dart';

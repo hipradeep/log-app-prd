@@ -60,6 +60,9 @@ class ActivityHeatmap extends StatelessWidget {
   double _calculateDailyCompletion(DateTime date) {
     final day = DateTime(date.year, date.month, date.day);
 
+    // A skipped day takes precedence over any partial check-ins.
+    if (_isDaySkipped(day)) return 0.0;
+
     if (activity.trackingType == 'single') {
       final dayCheckIns = checkIns.where((c) => _isSameDay(c.timestamp, day) && c.checked && !c.skipped).toList();
       return dayCheckIns.isNotEmpty ? 1.0 : 0.0;
@@ -86,20 +89,7 @@ class ActivityHeatmap extends StatelessWidget {
 
   bool _isDaySkipped(DateTime date) {
     final day = DateTime(date.year, date.month, date.day);
-    final hasSkipCheckIn = checkIns.any((c) => _isSameDay(c.timestamp, day) && c.skipped);
-    if (hasSkipCheckIn) return true;
-    
-    if (activity.skippable && _isScheduledDay(day)) {
-      final hasAnyCheckIn = checkIns.any((c) => _isSameDay(c.timestamp, day) && c.checked);
-      if (!hasAnyCheckIn) {
-        if (activity.trackingType == 'multiple') {
-          final task = tasks.any((t) => _isSameDay(t.timestamp, day) && (t.checked || t.subTasks.any((st) => st.checked)));
-          return !task;
-        }
-        return true;
-      }
-    }
-    return false;
+    return checkIns.any((c) => _isSameDay(c.timestamp, day) && c.skipped);
   }
 
   List<List<_HeatmapCellData>> _getHeatmapGridData() {
