@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:log/core/core_ui.dart';
 import 'package:log/core/core_services.dart';
+import '../models/note_color.dart';
 import '../models/note_entity.dart';
 import '../controllers/note_controller.dart';
 import 'note_write_screen.dart';
@@ -18,22 +19,35 @@ class NotesScreen extends StatefulWidget {
 class _NotesScreenState extends State<NotesScreen> {
   late final NoteController _controller;
   bool _isGridView = true;
+  bool _showHiddenNotes = false;
   final Set<String> _collapsedGroups = {};
 
   @override
   void initState() {
     super.initState();
     _controller = NoteController();
-    _loadGridState();
+    _loadPreferences();
   }
 
-  Future<void> _loadGridState() async {
-    final isGrid = await CacheService().getNotesGridView();
-    if (mounted) {
-      setState(() {
-        _isGridView = isGrid;
-      });
-    }
+  Future<void> _loadPreferences() async {
+    final cache = CacheService();
+    final isGrid = await cache.getNotesGridView();
+    final showHidden = await cache.getShowHiddenNotes();
+    if (!mounted) return;
+    setState(() {
+      _isGridView = isGrid;
+      _showHiddenNotes = showHidden;
+    });
+    _controller.setIncludeHidden(showHidden);
+  }
+
+  Future<void> _toggleShowHiddenNotes() async {
+    final newState = !_showHiddenNotes;
+    setState(() {
+      _showHiddenNotes = newState;
+    });
+    _controller.setIncludeHidden(newState);
+    await CacheService().saveShowHiddenNotes(newState);
   }
 
   void _toggleGroup(String groupKey) {
@@ -77,21 +91,44 @@ class _NotesScreenState extends State<NotesScreen> {
                 isGridView: _isGridView,
                 onTap: _toggleGridView,
               ),
-            ],
-            backgroundWidgets: [
-              GlowBlob(
-                top: -40,
-                left: -40,
-                size: 220,
-                color: AppTheme.primaryColor,
-                opacity: 0.08,
-              ),
-              GlowBlob(
-                bottom: -50,
-                right: -50,
-                size: 260,
-                color: AppTheme.secondaryColor,
-                opacity: 0.05,
+              const HGapSm(),
+              PopupMenuButton<bool>(
+                tooltip: 'More options',
+                padding: EdgeInsets.zero,
+                color: AppTheme.surface(context),
+                surfaceTintColor: Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(color: AppTheme.borderColor(context)),
+                ),
+                itemBuilder: (context) => [
+                  CheckedPopupMenuItem<bool>(
+                    value: true,
+                    checked: _showHiddenNotes,
+                    child: Text(
+                      'Show hidden notes',
+                      style: AppTheme.bodyMedium.copyWith(
+                        fontSize: 14,
+                        color: AppTheme.textPrimaryColor(context),
+                      ),
+                    ),
+                  ),
+                ],
+                onSelected: (_) => _toggleShowHiddenNotes(),
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppTheme.borderColor(context),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.more_vert_rounded,
+                    color: AppTheme.textPrimaryColor(context),
+                    size: 18,
+                  ),
+                ),
               ),
             ],
             children: [
@@ -170,7 +207,7 @@ class _NotesScreenState extends State<NotesScreen> {
       );
     }
 
-    final pinnedNotes = _controller.pinnedNotes;
+    final pinnedNotes = _notesWithPinnedFirst(_controller.pinnedNotes);
     final groupedJournals = _controller.groupedJournals;
     final isPinnedCollapsed = _collapsedGroups.contains('PINNED');
     final sections = <Widget>[
@@ -189,7 +226,7 @@ class _NotesScreenState extends State<NotesScreen> {
         final isCollapsed = _collapsedGroups.contains(entry.key);
         return [
           _NoteGroupHeader(
-            title: entry.key.toUpperCase(),
+            title: entry.key,
             count: entry.value.length,
             isCollapsed: isCollapsed,
             accentColor: AppTheme.primaryAccentColor(context),
@@ -218,6 +255,12 @@ class _NotesScreenState extends State<NotesScreen> {
     );
   }
 
+  List<NoteEntity> _notesWithPinnedFirst(List<NoteEntity> notes) {
+    final sorted = List<NoteEntity>.from(notes)
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    return sorted;
+  }
+
   Widget _buildListOrGrid(BuildContext context, List<NoteEntity> entries, NoteController controller) {
     if (entries.isEmpty) return const SizedBox.shrink();
 
@@ -244,7 +287,6 @@ class _NotesScreenState extends State<NotesScreen> {
           _NoteCard(
             entry: currentNormalRowEntries.first,
             controller: controller,
-            index: entries.indexOf(currentNormalRowEntries.first),
           ),
         );
       } else {
@@ -252,11 +294,9 @@ class _NotesScreenState extends State<NotesScreen> {
         final rightColumn = <Widget>[];
         for (int i = 0; i < currentNormalRowEntries.length; i++) {
           final entry = currentNormalRowEntries[i];
-          final idx = entries.indexOf(entry);
           final card = _NoteCard(
             entry: entry,
             controller: controller,
-            index: idx,
           );
           if (i % 2 == 0) {
             leftColumn.add(card);
@@ -299,7 +339,6 @@ class _NotesScreenState extends State<NotesScreen> {
           _NoteCard(
             entry: entry,
             controller: controller,
-            index: i,
           ),
         );
       } else {
@@ -348,37 +387,31 @@ class _NoteGroupHeader extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppTheme.smallBorderRadius),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+        padding: const EdgeInsets.fromLTRB(4, 14, 4, 10),
         child: Row(
           children: [
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(color: accentColor, shape: BoxShape.circle),
+            ),
+            const HGapSm(),
             Text(
-              title,
+              title.toUpperCase(),
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 11,
                 fontWeight: FontWeight.w700,
-                color: accentColor,
-                letterSpacing: 0.8,
+                color: textColor,
+                letterSpacing: 1.2,
               ),
             ),
             const HGapSm(),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: AppTheme.surface(context),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: AppTheme.borderColor(context),
-                  width: 0.8,
-                ),
-              ),
-              child: Text(
-                '$count',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: textColor,
-                  height: 1.1,
-                ),
+            Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: textColor.withValues(alpha: 0.6),
               ),
             ),
             const Spacer(),
@@ -388,8 +421,8 @@ class _NoteGroupHeader extends StatelessWidget {
               curve: Curves.easeInOut,
               child: Icon(
                 Icons.chevron_right_rounded,
-                size: 20,
-                color: textColor,
+                size: 18,
+                color: textColor.withValues(alpha: 0.7),
               ),
             ),
           ],
@@ -410,13 +443,34 @@ class _CompactNoteRow extends StatelessWidget {
 
   static final DateFormat _compactDateFormat = DateFormat('d MMM');
 
+  Future<void> _duplicate(BuildContext context) async {
+    try {
+      await controller.createEntry(
+        entry.title,
+        entry.content,
+        entry.mood,
+        entry.tags,
+        color: entry.color,
+        isPinned: false,
+        type: entry.type,
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to copy note: $e')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isReminder = entry.type == 'reminder';
+    final isHidden = entry.type == 'hidden';
     final displayTitle = entry.title.trim().isNotEmpty ? entry.title.trim() : 'Untitled';
     final preview = entry.content.trim().replaceAll(RegExp(r'\s+'), ' ');
     final dateStr = _compactDateFormat.format(entry.timestamp);
     final subtitleText = preview.isNotEmpty ? '$preview  •  $dateStr' : dateStr;
+    final accent = NoteColorTag.colorFromHex(entry.color);
 
     return RepaintBoundary(
       child: Padding(
@@ -437,49 +491,59 @@ class _CompactNoteRow extends StatelessWidget {
                 entry: entry,
                 onDelete: () => controller.deleteEntry(entry.id),
                 onPinToggle: () => controller.togglePin(entry.id, !entry.isPinned),
+                onDuplicate: () => _duplicate(context),
               ),
             ),
             borderRadius: BorderRadius.circular(AppTheme.defaultBorderRadius),
             child: Ink(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
                 color: AppTheme.surface(context),
                 borderRadius: BorderRadius.circular(AppTheme.defaultBorderRadius),
-                border: Border.all(
-                  color: isReminder
-                      ? AppTheme.warningColor.withValues(alpha: 0.35)
-                      : AppTheme.borderColor(context),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppTheme.shadowColor(context),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
+                border: Border.all(color: AppTheme.borderColor(context)),
               ),
               child: Row(
                 children: [
                   Container(
+                    width: 3,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: accent ??
+                          (isReminder
+                              ? AppTheme.warningColor
+                              : isHidden
+                                  ? AppTheme.secondaryColor
+                                  : AppTheme.primaryColor),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const HGapMd(),
+                  Container(
                     width: 34,
                     height: 34,
                     decoration: BoxDecoration(
-                      color: isReminder
-                          ? AppTheme.warningColor.withValues(alpha: 0.14)
-                          : AppTheme.primaryColor.withValues(alpha: 0.1),
+                      color: AppTheme.surface(context),
                       borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppTheme.borderColor(context)),
                     ),
                     child: Center(
                       child: isReminder
                           ? const Icon(
                               Icons.notifications_active_outlined,
-                              size: 18,
+                              size: 17,
                               color: AppTheme.warningColor,
                             )
-                          : Text(
-                              entry.mood.isNotEmpty ? entry.mood : '📝',
-                              style: const TextStyle(fontSize: 17),
-                            ),
+                          : isHidden
+                              ? Icon(
+                                  Icons.lock_outline_rounded,
+                                  size: 17,
+                                  color: AppTheme.secondaryColor,
+                                )
+                              : Icon(
+                                  Icons.notes_rounded,
+                                  size: 17,
+                                  color: AppTheme.primaryColor,
+                                ),
                     ),
                   ),
                   const HGapMd(),
@@ -497,6 +561,7 @@ class _CompactNoteRow extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                                 style: AppTheme.bodyMedium.copyWith(
                                   fontWeight: FontWeight.w600,
+                                  fontSize: 14,
                                   color: AppTheme.textPrimaryColor(context),
                                 ),
                               ),
@@ -527,6 +592,35 @@ class _CompactNoteRow extends StatelessWidget {
                                 ),
                               ),
                             ],
+                            if (isHidden) ...[
+                              const HGapXs(),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.secondaryColor.withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.lock_outline_rounded,
+                                      size: 10,
+                                      color: AppTheme.secondaryColor,
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      'Hidden',
+                                      style: AppTheme.bodyMicro.copyWith(
+                                        color: AppTheme.secondaryColor,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 10,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                         const VGapXs(),
@@ -546,7 +640,7 @@ class _CompactNoteRow extends StatelessWidget {
                   Icon(
                     Icons.chevron_right_rounded,
                     size: 18,
-                    color: AppTheme.textSecondaryColor(context),
+                    color: AppTheme.textSecondaryColor(context).withValues(alpha: 0.6),
                   ),
                 ],
               ),
@@ -561,15 +655,13 @@ class _CompactNoteRow extends StatelessWidget {
 class _NoteCard extends StatelessWidget {
   final NoteEntity entry;
   final NoteController controller;
-  final int index;
 
   _NoteCard({
     required this.entry,
     required this.controller,
-    required this.index,
   }) : super(key: ValueKey(entry.id));
 
-  static final DateFormat _cardDateFormat = DateFormat('MMM d, yyyy');
+  static final DateFormat _cardDateFormat = DateFormat('MMM d');
 
   String _getDisplayContent(String text) {
     final trimmed = text.trim();
@@ -582,138 +674,175 @@ class _NoteCard extends StatelessWidget {
     return text;
   }
 
-  static const List<Color> _noteColors = [
-    Color(0xFFD0E8FF), // Light Blue
-    Color(0xFFFFF4CC), // Light Yellow
-    Color(0xFFD9F4D9), // Light Green
-    Color(0xFFFFD6E0), // Light Pink
-    Color(0xFFEADBFF), // Light Purple
-  ];
-
-  static const Map<String, String> _moodLabels = {
-    '': 'Note',
-    '😊': 'Happy',
-    '🚀': 'Productive',
-    '🌌': 'Peaceful',
-    '😔': 'Sad',
-    '🔥': 'Energized',
-    '💤': 'Tired',
-    '🎉': 'Excited',
-    '🧠': 'Focused',
-    '🌳': 'Grateful',
-    '❤️': 'Loved',
-  };
-
   @override
   Widget build(BuildContext context) {
-    final bgColor = _noteColors[index % _noteColors.length];
+    final tint = NoteColorTag.surfaceTint(context, entry.color);
+    final accent = NoteColorTag.colorFromHex(entry.color);
+    final isReminder = entry.type == 'reminder';
+    final isHidden = entry.type == 'hidden';
+    final visibleTags = NoteColorTag.visibleTags(entry.tags);
+    final title = entry.title.trim().isNotEmpty ? entry.title.trim() : 'Untitled';
+    final preview = _getDisplayContent(entry.content);
 
-    return GestureDetector(
-      onLongPress: () => _showOptions(context),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        decoration: BoxDecoration(
-          color: bgColor,
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: AppTheme.surface(context),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.borderColor(context)),
+      ),
+      child: Material(
+        color: tint,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppTheme.backgroundColor.withValues(alpha: 0.05)),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(AppTheme.defaultBorderRadius),
-            onTap: () => _handleTap(context),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
+          onTap: () => _handleTap(context),
+          onLongPress: () => _showOptions(context),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (accent != null) ...[
+                      Container(
+                        margin: const EdgeInsets.only(top: 6),
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: accent,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const HGapSm(),
+                    ],
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.bodyLarge.copyWith(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                          height: 1.3,
+                          color: AppTheme.textPrimaryColor(context),
+                        ),
+                      ),
+                    ),
+                    if (entry.isPinned) ...[
+                      const HGapSm(),
+                      Icon(
+                        Icons.push_pin_rounded,
+                        size: 14,
+                        color: AppTheme.textSecondaryColor(context),
+                      ),
+                    ],
+                  ],
+                ),
+                if (preview.isNotEmpty) ...[
+                  const VGapSm(),
+                  Text(
+                    preview,
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTheme.bodySmall.copyWith(
+                      color: AppTheme.textSecondaryColor(context),
+                      height: 1.5,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+                const VGapMd(),
+                Row(
+                  children: [
+                    Text(
+                      _cardDateFormat.format(entry.timestamp),
+                      style: AppTheme.bodyMicro.copyWith(
+                        color: AppTheme.textSecondaryColor(context),
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                    const Spacer(),
+                    if (isReminder)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppTheme.warningColor.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
                         child: Text(
-                          entry.title,
-                          style: AppTheme.bodyLarge.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: const Color(0xFF1A1A1A),
+                          'Reminder',
+                          style: AppTheme.bodyMicro.copyWith(
+                            color: AppTheme.warningColor,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 9,
                           ),
                         ),
                       ),
-                      // Pin badge
-                      if (entry.isPinned) ...[
-                        const HGapSm(),
-                        const Icon(
-                          Icons.push_pin_rounded,
-                          size: 14,
-                          color: Color(0xFF555555),
+                    if (isHidden) ...[
+                      if (isReminder) const HGapXs(),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppTheme.secondaryColor.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(6),
                         ),
-                      ],
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.lock_outline_rounded,
+                              size: 9,
+                              color: AppTheme.secondaryColor,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              'Hidden',
+                              style: AppTheme.bodyMicro.copyWith(
+                                color: AppTheme.secondaryColor,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 9,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
-                  ),
-                  const VGapXs(),
-                  Text(
-                    _getDisplayContent(entry.content),
-                    style: AppTheme.bodySmall.copyWith(
-                      color: const Color(0xFF4A4A4A),
-                      height: 1.4,
-                    ),
-                  ),
-                  const VGapMd(),
-                  Text(
-                    _cardDateFormat.format(entry.timestamp),
-                    style: AppTheme.bodyMicro.copyWith(
-                      color: const Color(0xFF7A7A7A),
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                  ],
+                ),
+                if (visibleTags.isNotEmpty) ...[
                   const VGapSm(),
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
-                    children: [
-                      // Mood tag
-                      Container(
+                    children: visibleTags.map((tag) {
+                      return Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(
-                          color: AppTheme.backgroundColor.withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          '${entry.mood.isNotEmpty ? entry.mood : '📝'} ${_moodLabels[entry.mood] ?? 'Note'}',
-                          style: AppTheme.bodyMicro.copyWith(
-                            color: const Color(0xFF4A4A4A),
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      // Other tags
-                      ...entry.tags.map((tag) {
-                        return Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppTheme.backgroundColor.withValues(alpha: 0.05),
-                            borderRadius: BorderRadius.circular(8),
+                          color: AppTheme.subtleFillColor(context),
+                          borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
                           tag,
                           style: AppTheme.bodyMicro.copyWith(
-                            color: const Color(0xFF4A4A4A),
+                            color: AppTheme.textSecondaryColor(context),
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                       );
-                    }),
-                  ],
-                ),
+                    }).toList(),
+                  ),
+                ],
               ],
             ),
           ),
         ),
       ),
-    ),
-  );
-}
+    );
+  }
 
   void _showOptions(BuildContext context) {
     showModalBottomSheet(
@@ -723,8 +852,29 @@ class _NoteCard extends StatelessWidget {
         entry: entry,
         onDelete: () => _handleDelete(context),
         onPinToggle: () => _handlePinToggle(context),
+        onDuplicate: () => _handleDuplicate(context),
       ),
     );
+  }
+
+  Future<void> _handleDuplicate(BuildContext context) async {
+    try {
+      await controller.createEntry(
+        entry.title,
+        entry.content,
+        entry.mood,
+        entry.tags,
+        color: entry.color,
+        isPinned: false,
+        type: entry.type,
+      );
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to copy note: $e')),
+        );
+      }
+    }
   }
 
   void _handlePinToggle(BuildContext context) async {

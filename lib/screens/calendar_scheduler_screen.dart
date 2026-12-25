@@ -817,6 +817,7 @@ class WeeklyHeader extends StatelessWidget {
             isExpanded: false,
             completionFraction: controller.getCompletionFractionForDate(date),
             stars: controller.getStarsForDate(date),
+            isSkipped: controller.isDateSkipped(date),
             onDateSelected: onDateSelected,
           );
         }),
@@ -869,6 +870,7 @@ class WeeklyHeader extends StatelessWidget {
               isCurrentMonth: isCurrentMonth,
               completionFraction: controller.getCompletionFractionForDate(date),
               stars: controller.getStarsForDate(date),
+              isSkipped: controller.isDateSkipped(date),
               onDateSelected: onDateSelected,
             );
           }).toList(),
@@ -923,6 +925,7 @@ class DateCell extends StatelessWidget {
   final bool isCurrentMonth;
   final double? completionFraction;
   final double stars;
+  final bool isSkipped;
   final ValueChanged<DateTime> onDateSelected;
 
   const DateCell({
@@ -934,6 +937,7 @@ class DateCell extends StatelessWidget {
     this.isCurrentMonth = true,
     this.completionFraction,
     required this.stars,
+    this.isSkipped = false,
     required this.onDateSelected,
   });
 
@@ -1030,7 +1034,7 @@ class DateCell extends StatelessWidget {
 
       cellContent = CustomPaint(
         painter: CircularProgressPainter(
-          progress: completionFraction!,
+          progress: isSkipped ? 1.0 : completionFraction!,
           color: progressColor,
           backgroundColor: trackColor,
           strokeWidth: 2.0,

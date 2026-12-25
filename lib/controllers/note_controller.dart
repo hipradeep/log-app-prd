@@ -13,12 +13,14 @@ class NoteController extends ChangeNotifier {
   bool _isLoading = true;
   String? _errorMessage;
   bool _isDisposed = false;
+  bool _includeHidden = false;
 
   // Getters
   List<NoteEntity> get notes => _notes;
   List<NoteEntity> get pinnedNotes => _pinnedNotes;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
+  bool get includeHidden => _includeHidden;
 
   // Memoized grouped journals for masonry layout (unpinned only)
   Map<String, List<NoteEntity>> _groupedJournals = {};
@@ -57,11 +59,19 @@ class NoteController extends ChangeNotifier {
     await Future.delayed(const Duration(milliseconds: 500));
   }
 
+  void setIncludeHidden(bool includeHidden) {
+    if (_includeHidden == includeHidden) return;
+    _includeHidden = includeHidden;
+    _isLoading = true;
+    _safeNotify();
+    _subscribeToStream();
+  }
+
   void _subscribeToStream() {
     _notesub?.cancel();
 
     try {
-      _notesub = _noteService.getNotesStream().listen(
+      _notesub = _noteService.getNotesStream(includeHidden: _includeHidden).listen(
         (journalsData) {
           _notes = journalsData;
 
@@ -108,11 +118,20 @@ class NoteController extends ChangeNotifier {
     String content,
     String mood,
     List<String> tags, {
+    String color = '',
     bool isPinned = false,
     String type = 'note',
   }) async {
     try {
-      await _noteService.addEntry(title, content, mood, tags, isPinned: isPinned, type: type);
+      await _noteService.addEntry(
+        title,
+        content,
+        mood,
+        tags,
+        color: color,
+        isPinned: isPinned,
+        type: type,
+      );
     } catch (e) {
       _errorMessage = e.toString();
       _safeNotify();
@@ -126,6 +145,7 @@ class NoteController extends ChangeNotifier {
     String content,
     String mood,
     List<String> tags, {
+    String color = '',
     bool isPinned = false,
     String type = 'note',
     bool? isAcknowledged,
@@ -137,6 +157,7 @@ class NoteController extends ChangeNotifier {
         content,
         mood,
         tags,
+        color: color,
         isPinned: isPinned,
         type: type,
         isAcknowledged: isAcknowledged ?? (type == 'reminder' ? false : null),

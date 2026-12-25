@@ -8,7 +8,6 @@ import 'water_service.dart';
 import 'fasting_service.dart';
 import 'hour_log_service.dart';
 import 'sticky_reminder_service.dart';
-import 'rule_secret_service.dart';
 import 'settings_service.dart';
 import 'day_plan_service.dart';
 import 'pomodoro_history_service.dart';
@@ -30,7 +29,6 @@ void setupLocator() {
   getIt.registerLazySingleton<FastingService>(() => FastingService());
   getIt.registerLazySingleton<HourLogService>(() => HourLogService());
   getIt.registerLazySingleton<StickyReminderService>(() => StickyReminderService());
-  getIt.registerLazySingleton<RuleSecretService>(() => RuleSecretService());
   getIt.registerLazySingleton<SettingsService>(() => SettingsService());
   getIt.registerLazySingleton<DayPlanService>(() => DayPlanService());
   getIt.registerLazySingleton<PomodoroHistoryService>(() => PomodoroHistoryService());

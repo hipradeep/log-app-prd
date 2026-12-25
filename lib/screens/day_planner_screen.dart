@@ -289,7 +289,7 @@ class _LeftActivitiesColumn extends StatelessWidget {
                 : ListView.separated(
                     padding: const EdgeInsets.all(8),
                     itemCount: totalCount,
-                    separatorBuilder: (_, __) => const VGapXs(),
+                    separatorBuilder: (_, _) => const VGapXs(),
                     itemBuilder: (context, index) {
                       if (index < dueItems.length) {
                         final item = dueItems[index];
@@ -607,7 +607,7 @@ class _PriorityBucket extends StatelessWidget {
                     : ListView.separated(
                         padding: const EdgeInsets.all(6),
                         itemCount: items.length,
-                        separatorBuilder: (_, __) => const VGapXs(),
+                        separatorBuilder: (_, _) => const VGapXs(),
                         itemBuilder: (context, index) {
                           final item = items[index];
                           final isCompleted = item.isCompleted ||

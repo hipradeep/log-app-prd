@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../theme/app_theme.dart';
@@ -281,7 +280,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Text('⭐', style: TextStyle(fontSize: 13)),
+                              const Icon(Icons.star_rounded, color: Colors.amber, size: 14),
                               const HGapXs(),
                               Text(
                                 '+${widget.activity.points}',
@@ -608,6 +607,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
     );
   }
 
+  // ignore: unused_element
   Widget _buildProgressBar(int count, int target) {
     final double percent = (count / target).clamp(0.0, 1.0);
     return Column(
@@ -655,6 +655,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
     );
   }
   // HISTORY CHECKLIST LIST VIEW
+  // ignore: unused_element
   Widget _buildHistorySection(List<CheckIn> checkIns, List<Task> tasks) {
     final List<_HistoryItem> historyItems = [];
     
@@ -986,7 +987,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
     if (!mounted) return;
     AppToast.show(
       context: context,
-      message: "Rewarded ${widget.activity.points} Stars! ⭐",
+      message: "Rewarded ${widget.activity.points} Stars!",
       backgroundColor: Colors.amber[800],
     );
   }
@@ -1308,7 +1309,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
             if (!mounted) return;
             AppToast.show(
               context: context,
-              message: "Rewarded ${widget.activity.points} Stars! ⭐",
+              message: "Rewarded ${widget.activity.points} Stars!",
               backgroundColor: Colors.amber[800],
             );
           }
@@ -1341,7 +1342,7 @@ class _ActivityCheckInSheetState extends State<ActivityCheckInSheet> {
               if (!mounted) return;
               AppToast.show(
                 context: context,
-                message: "Rewarded ${widget.activity.points} Stars! ⭐",
+                message: "Rewarded ${widget.activity.points} Stars!",
                 backgroundColor: Colors.amber[800],
               );
             } else {

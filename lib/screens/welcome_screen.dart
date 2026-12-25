@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:permission_handler/permission_handler.dart';
 import '../services/cache_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_spacers.dart';
 import '../widgets/full_screen_page.dart';
 import 'main_navigation_screen.dart';
-import 'permission_screen.dart';
 
 class WelcomeScreen extends StatefulWidget {
   const WelcomeScreen({super.key});
@@ -32,16 +30,11 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     setState(() => _isStarting = true);
 
     await CacheService().saveHasSeenWelcome(true);
-    final isNotificationGranted = await Permission.notification.isGranted;
 
     if (!mounted) return;
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(
-        builder: (_) => isNotificationGranted
-            ? const MainNavigationScreen()
-            : const PermissionScreen(),
-      ),
+      MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
     );
   }
 

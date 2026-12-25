@@ -22,6 +22,7 @@ class TimelineEvent {
   final String? taskId;
   final String? subTaskId;
   final bool isSubTask;
+  final bool isSkipped;
 
   TimelineEvent({
     required this.id,
@@ -36,6 +37,7 @@ class TimelineEvent {
     this.taskId,
     this.subTaskId,
     this.isSubTask = false,
+    this.isSkipped = false,
   });
 
   double get startHour => startTime.hour + startTime.minute / 60.0;
@@ -158,14 +160,19 @@ class CalendarSchedulerController extends ChangeNotifier {
       final Task? todayTaskDoc = _tasks
           .where((t) => t.activityId == activity.id && AppDateUtils.isSameDay(t.timestamp, date))
           .firstOrNull;
+      final hasSkip = _checkIns.any((c) =>
+          c.activityId == activity.id &&
+          AppDateUtils.isSameDay(c.timestamp, date) &&
+          c.skipped == true);
 
       if (activity.trackingType == 'single') {
         if (activity.scheduledTime != null) {
-          final isCompleted = _checkIns.any((c) =>
-              c.activityId == activity.id &&
-              AppDateUtils.isSameDay(c.timestamp, date) &&
-              c.checked &&
-              c.skipped != true);
+          final isCompleted = !hasSkip &&
+              _checkIns.any((c) =>
+                  c.activityId == activity.id &&
+                  AppDateUtils.isSameDay(c.timestamp, date) &&
+                  c.checked &&
+                  c.skipped != true);
 
           final parsed = TimeParser.parseTimeRange(activity.scheduledTime!);
           computedEvents.add(TimelineEvent(
@@ -175,6 +182,7 @@ class CalendarSchedulerController extends ChangeNotifier {
             startTime: DateTime(date.year, date.month, date.day, parsed.start.hour, parsed.start.minute),
             endTime: DateTime(date.year, date.month, date.day, parsed.end.hour, parsed.end.minute),
             isCompleted: isCompleted,
+            isSkipped: hasSkip,
             trackingType: 'single',
             category: activity.category,
             activityId: activity.id,
@@ -213,6 +221,7 @@ class CalendarSchedulerController extends ChangeNotifier {
               taskId: todayTaskDoc?.id,
               subTaskId: subtask.id,
               isSubTask: true,
+              isSkipped: hasSkip,
             ));
           }
         }
@@ -234,6 +243,11 @@ class CalendarSchedulerController extends ChangeNotifier {
     final dateEvents = _computeEventsForDate(date);
     if (dateEvents.isEmpty) return null;
     return dateEvents.where((e) => e.isCompleted).length / dateEvents.length;
+  }
+
+  bool isDateSkipped(DateTime date) {
+    return _checkIns.any((c) =>
+        AppDateUtils.isSameDay(c.timestamp, date) && c.skipped == true);
   }
 
   /// Returns the earned star score for [date] based on each activity's

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:log/core/core_ui.dart';
 import 'package:log/core/core_services.dart';
 import 'package:get_it/get_it.dart';
-import '../services/pomodoro_history_service.dart';
 import 'pomodoro_timer_screen.dart';
 
 class PomodoroReadyScreen extends StatefulWidget {

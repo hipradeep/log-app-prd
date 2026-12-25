@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.widget.RemoteViews
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -76,7 +77,8 @@ class WaterLogWidgetProvider : AppWidgetProvider() {
                 context,
                 2000 + appWidgetId,
                 openIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
             )
             views.setOnClickPendingIntent(R.id.water_widget_root, openPendingIntent)
 
@@ -88,7 +90,8 @@ class WaterLogWidgetProvider : AppWidgetProvider() {
                 context,
                 3000 + appWidgetId,
                 addIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
             )
             views.setOnClickPendingIntent(R.id.water_widget_add_btn, addPendingIntent)
 

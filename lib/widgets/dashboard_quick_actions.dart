@@ -2,17 +2,26 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../models/budget.dart';
-import '../models/focus_session.dart';
 import '../models/water_log_entry.dart';
+import '../models/fasting_entry.dart';
+import '../models/hour_log_entry.dart';
 import '../theme/app_theme.dart';
 import '../screens/activity_grid_screen.dart';
 import '../screens/day_planner_screen.dart';
+import '../screens/fasting_screen.dart';
+import '../screens/hour_log_screen.dart';
+import '../screens/manage_budget_screen.dart';
+import '../screens/water_log_screen.dart';
 import '../services/budget_service.dart';
 import '../services/cache_service.dart';
+import '../services/fasting_service.dart';
+import '../services/hour_log_service.dart';
 import '../services/pomodoro_history_service.dart';
 import '../services/service_locator.dart';
 import '../services/water_service.dart';
+import '../services/home_widget_service.dart';
 import 'app_spacers.dart';
+import 'log_hours_sheet.dart';
 
 class DashboardQuickActions extends StatefulWidget {
   final VoidCallback onFocus;
@@ -44,22 +53,18 @@ class _DashboardQuickActionsState extends State<DashboardQuickActions> {
   StreamSubscription<List<Transaction>>? _transactionSubscription;
   StreamSubscription<List<WaterLogEntry>>? _waterLogsSubscription;
   StreamSubscription<WaterSettings>? _waterSettingsSubscription;
-  StreamSubscription<List<FocusSession>>? _focusSessionsSubscription;
+  StreamSubscription<List<FastingEntry>>? _fastingSubscription;
+  StreamSubscription<List<PomodoroSessionRecord>>? _focusSessionsSubscription;
+  StreamSubscription<List<HourLogEntry>>? _hourLogsSubscription;
   Timer? _dataFlipTimer;
-  String? _iconFlashAction;
-  bool _rotationStarted = false;
+  String? _dataFlashAction;
   final Random _random = Random();
   double? _todayExpense;
   double? _waterTodayMl;
   double _waterGoal = 2000;
+  FastingEntry? _activeFast;
   int? _focusTodayMinutes;
-
-  static const List<String> _dataActions = [
-    'Focus 25m',
-    'Water 250ml',
-    'Add transaction',
-    'Priority planner',
-  ];
+  int? _hourLogTodayMinutes;
 
   @override
   void initState() {
@@ -87,37 +92,138 @@ class _DashboardQuickActionsState extends State<DashboardQuickActions> {
           setState(() {
             _waterGoal = settings.dailyGoal;
           });
+          if (_waterTodayMl != null) {
+            HomeWidgetService.updateWaterLog(
+              todayMl: _waterTodayMl!.round(),
+              dailyGoalMl: _waterGoal.round(),
+            );
+          }
         }
       },
       onError: (_) {},
     );
-    _focusSessionsSubscription = getIt<PomodoroHistoryService>()
-        .watchSessionsList()
-        .listen(
-          _onFocusSessions,
+    final now = DateTime.now();
+    _fastingSubscription = getIt<FastingService>().getFastingLogsStream().listen(
+      (logs) {
+        if (!mounted) return;
+        FastingEntry? active;
+        for (final entry in logs) {
+          if (entry.isActive) {
+            active = entry;
+            break;
+          }
+        }
+        setState(() => _activeFast = active);
+      },
+      onError: (_) {},
+    );
+    _focusSessionsSubscription = PomodoroHistoryService.watchSessionsSince(
+      DateTime(now.year, now.month, now.day),
+    ).listen(
+      _onFocusSessions,
+      onError: (_) {},
+    );
+    _hourLogsSubscription = getIt<HourLogService>().getHourLogsStream().listen(
+          _onHourLogs,
           onError: (_) {},
         );
     _dataFlipTimer = Timer.periodic(const Duration(milliseconds: 1500), (_) {
       if (!mounted) return;
       setState(() {
-        // Start by showing the icons, then reveal the data.
-        if (!_rotationStarted) {
-          _rotationStarted = true;
-          return;
-        }
-        if (_iconFlashAction != null) {
-          _iconFlashAction = null;
+        // Icons stay visible by default; one action shows its data for 1.5s.
+        if (_dataFlashAction != null) {
+          _dataFlashAction = null;
           return;
         }
         final dataActions = (_enabledActions ?? []).where(_dataActions.contains).toList();
         if (dataActions.isEmpty) return;
         if (dataActions.length == 1) {
-          _iconFlashAction = dataActions.first;
+          _dataFlashAction = dataActions.first;
           return;
         }
-        _iconFlashAction = dataActions[_random.nextInt(dataActions.length)];
+        _dataFlashAction = dataActions[_random.nextInt(dataActions.length)];
       });
     });
+  }
+
+  static const List<String> _dataActions = [
+    'Focus 25m',
+    'Water 250ml',
+    'Fasting',
+    'Hour Log',
+    'Add transaction',
+    'Priority planner',
+  ];
+
+  void _onWaterLogs(List<WaterLogEntry> logs) {
+    final now = DateTime.now();
+    double total = 0;
+    for (final log in logs) {
+      if (log.timestamp.year == now.year &&
+          log.timestamp.month == now.month &&
+          log.timestamp.day == now.day) {
+        total += log.amount;
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _waterTodayMl = total;
+      });
+      HomeWidgetService.updateWaterLog(
+        todayMl: total.round(),
+        dailyGoalMl: _waterGoal.round(),
+      );
+    }
+  }
+
+  String _formatWater(double ml) {
+    if (ml >= 1000) {
+      return '${(ml / 1000).toStringAsFixed(1)}L';
+    }
+    return '${ml.toStringAsFixed(0)}ml';
+  }
+
+  void _onFocusSessions(List<PomodoroSessionRecord> sessions) {
+    final now = DateTime.now();
+    int total = 0;
+    for (final session in sessions) {
+      if (session.status != 'completed') continue;
+      final date = session.completedAt ?? session.startedAt;
+      if (date == null) continue;
+      if (date.year == now.year && date.month == now.month && date.day == now.day) {
+        total += session.durationMinutes;
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _focusTodayMinutes = total;
+      });
+    }
+  }
+
+  String _formatFocus(int minutes) => '${minutes}m';
+
+  void _onHourLogs(List<HourLogEntry> logs) {
+    final now = DateTime.now();
+    int total = 0;
+    for (final log in logs) {
+      final date = log.endTime;
+      if (date.year == now.year && date.month == now.month && date.day == now.day) {
+        total += log.durationMinutes;
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _hourLogTodayMinutes = total;
+      });
+    }
+  }
+
+  String _formatHours(int minutes) {
+    if (minutes < 60) return '${minutes}m';
+    final h = minutes ~/ 60;
+    final m = minutes % 60;
+    return m == 0 ? '${h}h' : '${h}h${m}m';
   }
 
   void _onTransactions(List<Transaction> transactions) {
@@ -137,41 +243,6 @@ class _DashboardQuickActionsState extends State<DashboardQuickActions> {
     }
   }
 
-  void _onWaterLogs(List<WaterLogEntry> logs) {
-    final now = DateTime.now();
-    double total = 0;
-    for (final log in logs) {
-      if (log.timestamp.year == now.year &&
-          log.timestamp.month == now.month &&
-          log.timestamp.day == now.day) {
-        total += log.amount;
-      }
-    }
-    if (mounted) {
-      setState(() {
-        _waterTodayMl = total;
-      });
-    }
-  }
-
-  void _onFocusSessions(List<FocusSession> sessions) {
-    final now = DateTime.now();
-    int total = 0;
-    for (final session in sessions) {
-      if (session.status != 'completed') continue;
-      final date = session.completedAt ?? session.startedAt;
-      if (date == null) continue;
-      if (date.year == now.year && date.month == now.month && date.day == now.day) {
-        total += session.durationMinutes;
-      }
-    }
-    if (mounted) {
-      setState(() {
-        _focusTodayMinutes = total;
-      });
-    }
-  }
-
   String _formatAmount(double amount) {
     if (amount >= 1000000) {
       final value = amount / 1000000;
@@ -184,15 +255,6 @@ class _DashboardQuickActionsState extends State<DashboardQuickActions> {
     }
     return '₹${amount.toStringAsFixed(0)}';
   }
-
-  String _formatWater(double ml) {
-    if (ml >= 1000) {
-      return '${(ml / 1000).toStringAsFixed(1)}L';
-    }
-    return '${ml.toStringAsFixed(0)}ml';
-  }
-
-  String _formatFocus(int minutes) => '${minutes}m';
 
   Future<void> _loadActions() async {
     final actions = await _cacheService.getQuickActions();
@@ -209,7 +271,9 @@ class _DashboardQuickActionsState extends State<DashboardQuickActions> {
     _transactionSubscription?.cancel();
     _waterLogsSubscription?.cancel();
     _waterSettingsSubscription?.cancel();
+    _fastingSubscription?.cancel();
     _focusSessionsSubscription?.cancel();
+    _hourLogsSubscription?.cancel();
     _dataFlipTimer?.cancel();
     super.dispose();
   }
@@ -221,6 +285,7 @@ class _DashboardQuickActionsState extends State<DashboardQuickActions> {
     required String label,
     required Color accentColor,
     required VoidCallback onTap,
+    VoidCallback? onLongPress,
     String? valueText,
     double? progress,
   }) {
@@ -257,6 +322,7 @@ class _DashboardQuickActionsState extends State<DashboardQuickActions> {
                     color: Colors.transparent,
                     child: InkWell(
                       onTap: onTap,
+                      onLongPress: onLongPress,
                       splashColor: accentColor.withValues(alpha: 0.18),
                       highlightColor: accentColor.withValues(alpha: 0.08),
                       child: Center(
@@ -347,6 +413,7 @@ class _DashboardQuickActionsState extends State<DashboardQuickActions> {
         valueText: focusMinutes != null && showData ? _formatFocus(focusMinutes) : null,
         onTap: widget.onFocus,
       );
+
     } else if (action == 'Water 250ml') {
       final waterMl = _waterTodayMl;
       return _buildActionButton(
@@ -360,6 +427,58 @@ class _DashboardQuickActionsState extends State<DashboardQuickActions> {
             ? (waterMl / _waterGoal).clamp(0.0, 1.0)
             : null,
         onTap: widget.onWater,
+        onLongPress: () => _pushScreen(context, const WaterLogScreen()),
+      );
+    } else if (action == 'Fasting') {
+      final active = _activeFast;
+      final String? valueText;
+      final double? progress;
+      if (active != null && showData) {
+        final elapsed = active.elapsed;
+        valueText = '${elapsed.inHours}h ${(elapsed.inMinutes % 60).toString().padLeft(2, '0')}m';
+        progress = active.goalHours > 0
+            ? (active.durationHours / active.goalHours).clamp(0.0, 1.0)
+            : null;
+      } else {
+        valueText = null;
+        progress = active != null && active.goalHours > 0
+            ? (active.durationHours / active.goalHours).clamp(0.0, 1.0)
+            : null;
+      }
+      return _buildActionButton(
+        context: context,
+        title: 'Fasting',
+        emoji: '⏱️',
+        label: 'Fasting',
+        accentColor: AppTheme.warningColor,
+        valueText: valueText,
+        progress: progress,
+        onTap: () => _pushScreen(context, const FastingScreen()),
+      );
+    } else if (action == 'Hour Log') {
+      final int minutes =
+          (_hourLogTodayMinutes ?? 0) + (_focusTodayMinutes ?? 0);
+      final bool hasData =
+          _hourLogTodayMinutes != null || _focusTodayMinutes != null;
+      return _buildActionButton(
+        context: context,
+        title: 'Hour Log',
+        emoji: '⏰',
+        label: 'Hours',
+        accentColor: AppTheme.secondaryColor,
+        valueText: hasData && showData ? _formatHours(minutes) : null,
+        progress: minutes > 0
+            ? (minutes / (8 * 60)).clamp(0.0, 1.0)
+            : null,
+        onTap: () {
+          showModalBottomSheet(
+            context: context,
+            isScrollControlled: true,
+            backgroundColor: Colors.transparent,
+            builder: (_) => const LogHoursSheet(defaultCustom: true),
+          );
+        },
+        onLongPress: () => _pushScreen(context, const HourLogScreen()),
       );
     } else if (action == 'New Journal' || action == 'New note') {
       return _buildActionButton(
@@ -380,6 +499,7 @@ class _DashboardQuickActionsState extends State<DashboardQuickActions> {
         accentColor: AppTheme.successColor,
         valueText: todayExpense != null && showData ? _formatAmount(todayExpense) : null,
         onTap: widget.onAddTransaction,
+        onLongPress: () => _pushScreen(context, const ManageBudgetScreen()),
       );
     } else if (action == 'Day planner') {
       return _buildActionButton(
@@ -388,14 +508,7 @@ class _DashboardQuickActionsState extends State<DashboardQuickActions> {
         emoji: '📅',
         label: 'Activity Grid',
         accentColor: Colors.orange,
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => const ActivityGridScreen(),
-            ),
-          );
-        },
+        onTap: () => _pushScreen(context, const ActivityGridScreen()),
       );
     } else if (action == 'Priority planner') {
       final total = widget.dayPlannerTotal;
@@ -408,17 +521,41 @@ class _DashboardQuickActionsState extends State<DashboardQuickActions> {
         accentColor: AppTheme.primaryColor,
         valueText: total > 0 && showData ? '$done/$total' : null,
         progress: total > 0 ? (done / total).clamp(0.0, 1.0) : null,
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => const DayPlannerScreen(),
-            ),
-          );
-        },
+        onTap: () => _pushScreen(context, const DayPlannerScreen()),
       );
     }
     return null;
+  }
+
+  void _pushScreen(BuildContext context, Widget screen) {
+    Navigator.push(
+      context,
+      PageRouteBuilder(
+        transitionDuration: const Duration(milliseconds: 260),
+        reverseTransitionDuration: const Duration(milliseconds: 220),
+        pageBuilder: (_, _, _) => screen,
+        transitionsBuilder: (_, animation, _, child) {
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+            reverseCurve: Curves.easeInCubic,
+          );
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.06),
+                end: Offset.zero,
+              ).animate(curved),
+              child: ScaleTransition(
+                scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
+                child: child,
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   @override
@@ -433,7 +570,7 @@ class _DashboardQuickActionsState extends State<DashboardQuickActions> {
       final btn = _getActionBtn(
         context,
         action,
-        showData: _rotationStarted && action != _iconFlashAction,
+        showData: action == _dataFlashAction,
       );
       if (btn != null) {
         actionButtons.add(btn);
@@ -460,7 +597,7 @@ class _DashboardQuickActionsState extends State<DashboardQuickActions> {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -484,16 +621,16 @@ class _RoundedProgressPainter extends CustomPainter {
   final double progress;
   final Color color;
   final Color trackColor;
-  final double strokeWidth;
   final double radius;
 
   const _RoundedProgressPainter({
     required this.progress,
     required this.color,
     required this.trackColor,
-    this.strokeWidth = 2.5,
     this.radius = 20,
   });
+
+  final double strokeWidth = 2.5;
 
   @override
   void paint(Canvas canvas, Size size) {

@@ -35,7 +35,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="All caught up!"
-            android:textColor="#FFFFFFFF"
+            android:textColor="@color/widget_title_color"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -47,7 +47,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="Tap to open LOG"
-            android:textColor="#B3FFFFFF"
+            android:textColor="@color/widget_subtitle_color"
             android:textSize="12sp" />
     </LinearLayout>
 

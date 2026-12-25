@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:log/core/core_services.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_spacers.dart';
@@ -33,7 +34,7 @@ class MainNavigationScreen extends StatefulWidget {
   State<MainNavigationScreen> createState() => _MainNavigationScreenState();
 }
 
-class _MainNavigationScreenState extends State<MainNavigationScreen> {
+class _MainNavigationScreenState extends State<MainNavigationScreen> with WidgetsBindingObserver {
   int _currentIndex = 0;
   final Set<int> _initializedTabs = {0};
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
@@ -41,6 +42,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   late final SettingsController _settingsController;
   StreamSubscription<void>? _cacheResetSub;
   StreamSubscription<dynamic>? _authSub;
+  bool _isCheckingPermission = false;
 
   final List<Widget> _screens = [
     DashboardScreen(),
@@ -82,10 +84,66 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         if (mounted) setState(() {});
       });
     }
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkNotificationPermission());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Re-check after returning from system settings or a permission reset.
+    if (state == AppLifecycleState.resumed) {
+      _checkNotificationPermission();
+    }
+  }
+
+  /// Asks for notification permission on the main page (once per install
+  /// until the user grants it or dismisses the prompt).
+  Future<void> _checkNotificationPermission() async {
+    if (_isCheckingPermission || !mounted) return;
+    _isCheckingPermission = true;
+    try {
+      if (await Permission.notification.isGranted) return;
+      if (await CacheService().getPermissionSkipped()) return;
+      if (!mounted) return;
+
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Enable Notifications'),
+          content: const Text(
+            'Allow LOG to show reminders for your activities, water intake and focus sessions.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Not now'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                Navigator.pop(dialogContext);
+                final status = await Permission.notification.request();
+                if (!status.isGranted && status.isPermanentlyDenied) {
+                  await openAppSettings();
+                }
+              },
+              child: const Text('Enable'),
+            ),
+          ],
+        ),
+      );
+
+      if (!mounted) return;
+      if (!await Permission.notification.isGranted) {
+        await CacheService().savePermissionSkipped(true);
+      }
+    } finally {
+      _isCheckingPermission = false;
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _cacheResetSub?.cancel();
     _authSub?.cancel();
     _settingsController.dispose();
@@ -463,7 +521,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                               Navigator.push(
                                 context,
                                 MaterialPageRoute(
-                                  builder: (context) => ManageNotificationScreen(controller: controller),
+                                  builder: (context) => const ManageNotificationScreen(),
                                 ),
                               );
                             },
@@ -674,7 +732,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                             width: 50,
                             height: 50,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => Icon(
+                            errorBuilder: (_, _, _) => Icon(
                               Icons.person_rounded,
                               size: 28,
                               color: AppTheme.textSecondaryColor(context),
@@ -950,6 +1008,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     }
   }
 
+  // ignore: unused_element
   void _showProUpgradeDialog(BuildContext context) {
     showDialog(
       context: context,

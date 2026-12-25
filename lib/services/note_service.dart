@@ -7,8 +7,22 @@ import '../utils/hive_utils.dart';
 class NoteService {
   // ─── Reactive stream ──────────────────────────────────────────────────────
 
-  /// Emits sorted list of all notes whenever Hive box changes.
-  Stream<List<NoteEntity>> getNotesStream({DateTime? oldestDate}) {
+  /// Emits sorted list of notes whenever Hive box changes.
+  Stream<List<NoteEntity>> getNotesStream({
+    DateTime? oldestDate,
+    bool includeHidden = false,
+  }) {
+    return _allNotesStream(oldestDate: oldestDate).map((notes) {
+      return notes
+          .where((n) =>
+              n.type == 'note' ||
+              n.type == 'reminder' ||
+              (includeHidden && n.type == 'hidden'))
+          .toList();
+    });
+  }
+
+  Stream<List<NoteEntity>> _allNotesStream({DateTime? oldestDate}) {
     return HiveUtils.boxToStream<NoteEntity>(
       HiveService.notesBox,
       (id, map) => NoteEntity.fromJson(id, map),
@@ -25,7 +39,7 @@ class NoteService {
   // ─── Queries ──────────────────────────────────────────────────────────────
 
   Stream<List<NoteEntity>> _getNotesByTypeStream(String type) {
-    return getNotesStream().map(
+    return _allNotesStream().map(
       (notes) => notes.where((n) => n.type == type).toList(),
     );
   }
@@ -74,6 +88,7 @@ class NoteService {
     String content,
     String mood,
     List<String> tags, {
+    String color = '',
     bool isPinned = false,
     String type = 'note',
     bool isAcknowledged = false,
@@ -86,6 +101,7 @@ class NoteService {
       timestamp: DateTime.now(),
       mood: mood,
       tags: tags,
+      color: color,
       isPinned: isPinned,
       type: type,
       isAcknowledged: isAcknowledged,
@@ -99,6 +115,7 @@ class NoteService {
     String content,
     String mood,
     List<String> tags, {
+    String color = '',
     bool isPinned = false,
     String type = 'note',
     bool isAcknowledged = false,
@@ -108,6 +125,7 @@ class NoteService {
       content,
       mood,
       tags,
+      color: color,
       isPinned: isPinned,
       type: type,
       isAcknowledged: isAcknowledged,
@@ -120,6 +138,7 @@ class NoteService {
     String content,
     String mood,
     List<String> tags, {
+    String color = '',
     bool isPinned = false,
     String? type,
     bool? isAcknowledged,
@@ -131,6 +150,7 @@ class NoteService {
       title: title,
       content: content,
       mood: mood,
+      color: color,
       tags: tags,
       isPinned: isPinned,
       type: type,

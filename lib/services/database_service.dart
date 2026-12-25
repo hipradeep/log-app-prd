@@ -10,17 +10,19 @@ import 'package:path/path.dart';
 /// Schema conventions:
 ///   - Primary keys: TEXT (UUID v4 strings)
 ///   - DateTime columns: INTEGER (millisecondsSinceEpoch)
-///   - List<int> / List<String> columns: TEXT (JSON encoded)
+///   - `List<int>` / `List<String>` columns: TEXT (JSON encoded)
 ///   - Nullable foreign keys: TEXT (null stored as SQL NULL)
 class DatabaseService {
   DatabaseService._();
 
   static final DatabaseService instance = DatabaseService._();
 
-  Database? _db;
+  Future<Database>? _dbFuture;
   final StreamController<String> _dataChangedController =
       StreamController<String>.broadcast();
   bool _suppressNotifications = false;
+  Timer? _notifyDebounce;
+  final Set<String> _pendingSources = {};
 
   /// Broadcast stream emitting the source/table name whenever local data changes.
   Stream<String> get onDataChanged => _dataChangedController.stream;
@@ -29,9 +31,24 @@ class DatabaseService {
   bool get isSuppressingNotifications => _suppressNotifications;
 
   /// Notifies listeners (e.g., debounced cloud backup) that local data changed.
+  ///
+  /// Bursts of writes are coalesced so each stream listener re-runs its query
+  /// once per burst instead of once per row.
   void notifyDataChanged([String source = 'db']) {
     if (_suppressNotifications || _dataChangedController.isClosed) return;
-    _dataChangedController.add(source);
+    _pendingSources.add(source);
+    _notifyDebounce?.cancel();
+    _notifyDebounce = Timer(const Duration(milliseconds: 120), () {
+      if (_suppressNotifications || _dataChangedController.isClosed) {
+        _pendingSources.clear();
+        return;
+      }
+      final sources = List<String>.from(_pendingSources);
+      _pendingSources.clear();
+      for (final pending in sources) {
+        _dataChangedController.add(pending);
+      }
+    });
   }
 
   /// Executes [action] while suppressing [onDataChanged] emissions.
@@ -45,10 +62,22 @@ class DatabaseService {
     }
   }
 
-  /// Returns the open [Database], initializing it if needed.
-  Future<Database> get database async {
-    _db ??= await _openDatabase();
-    return _db!;
+  /// Returns the open [Database], initializing it exactly once even when
+  /// several services request it concurrently.
+  Future<Database> get database {
+    final existing = _dbFuture;
+    if (existing != null) return existing;
+
+    final future = _openDatabase();
+    _dbFuture = future;
+    // Allow a retry if opening failed.
+    future.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {
+        if (identical(_dbFuture, future)) _dbFuture = null;
+      },
+    );
+    return future;
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -61,9 +90,16 @@ class DatabaseService {
 
     return openDatabase(
       path,
-      version: 9,
+      version: 10,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
+      onConfigure: (db) async {
+        // Enforce declared foreign keys and keep WAL writes durable but fast.
+        // PRAGMAs return a result row, so they must run through rawQuery.
+        await db.rawQuery('PRAGMA foreign_keys = ON;');
+        await db.rawQuery('PRAGMA synchronous = NORMAL;');
+        await db.rawQuery('PRAGMA busy_timeout = 5000;');
+      },
       // Enable WAL mode for better concurrent read performance
       onOpen: (db) async => await db.rawQuery('PRAGMA journal_mode=WAL;'),
     );
@@ -252,16 +288,19 @@ class DatabaseService {
     _addV9Tables(batch);
 
     // Indexes for common offline queries
-    batch.execute('CREATE INDEX idx_checkins_activity_timestamp ON check_ins(activityId, timestamp)');
-    batch.execute('CREATE INDEX idx_tasks_activity_timestamp ON tasks(activityId, timestamp)');
-    batch.execute('CREATE INDEX idx_transactions_budget_expense ON transactions(budgetId, expenseDate)');
-    batch.execute('CREATE INDEX idx_pomodoro_sessions_started_at ON pomodoro_sessions(startedAt DESC)');
-    batch.execute('CREATE INDEX idx_day_plans_date_completed ON day_plans(dateKey, isCompleted)');
-    batch.execute('CREATE INDEX idx_fasting_start_time ON fasting_entries(startTime DESC)');
-    batch.execute('CREATE INDEX idx_hour_log_end_time ON hour_log_entries(endTime DESC)');
-    batch.execute('CREATE INDEX idx_udhar_contact_created ON udhar_entries(contactId, createdAt DESC)');
-    batch.execute('CREATE INDEX idx_sticky_updated_at ON sticky_reminders(updatedAt DESC)');
-    batch.execute('CREATE INDEX idx_rules_updated_at ON rules_secrets(updatedAt DESC)');
+    batch.execute('CREATE INDEX IF NOT EXISTS idx_checkins_activity_timestamp ON check_ins(activityId, timestamp)');
+    batch.execute('CREATE INDEX IF NOT EXISTS idx_tasks_activity_timestamp ON tasks(activityId, timestamp)');
+    batch.execute('CREATE INDEX IF NOT EXISTS idx_transactions_budget_expense ON transactions(budgetId, expenseDate)');
+    batch.execute('CREATE INDEX IF NOT EXISTS idx_pomodoro_sessions_started_at ON pomodoro_sessions(startedAt DESC)');
+    batch.execute('CREATE INDEX IF NOT EXISTS idx_day_plans_date_completed ON day_plans(dateKey, isCompleted)');
+    for (final statement in _v10Statements) {
+      batch.execute(statement);
+    }
+    batch.execute('CREATE INDEX IF NOT EXISTS idx_fasting_start_time ON fasting_entries(startTime DESC)');
+    batch.execute('CREATE INDEX IF NOT EXISTS idx_hour_log_end_time ON hour_log_entries(endTime DESC)');
+    batch.execute('CREATE INDEX IF NOT EXISTS idx_udhar_contact_created ON udhar_entries(contactId, createdAt DESC)');
+    batch.execute('CREATE INDEX IF NOT EXISTS idx_sticky_updated_at ON sticky_reminders(updatedAt DESC)');
+    batch.execute('CREATE INDEX IF NOT EXISTS idx_rules_updated_at ON rules_secrets(updatedAt DESC)');
 
     await batch.commit(noResult: true);
   }
@@ -311,6 +350,14 @@ class DatabaseService {
     if (oldVersion < 9) {
       await _addColumnIfMissing(db, 'activities', 'defaultDurationMinutes', 'defaultDurationMinutes INTEGER');
       await _createV9Tables(db);
+    }
+
+    if (oldVersion < 10) {
+      final batch = db.batch();
+      for (final statement in _v10Statements) {
+        batch.execute(statement);
+      }
+      await batch.commit(noResult: true);
     }
   }
 
@@ -494,5 +541,13 @@ class DatabaseService {
     'CREATE INDEX IF NOT EXISTS idx_udhar_contact_created ON udhar_entries(contactId, createdAt DESC)',
     'CREATE INDEX IF NOT EXISTS idx_sticky_updated_at ON sticky_reminders(updatedAt DESC)',
     'CREATE INDEX IF NOT EXISTS idx_rules_updated_at ON rules_secrets(updatedAt DESC)',
+  ];
+
+  /// Extra indexes for hot query paths (v10).
+  static const List<String> _v10Statements = [
+    'CREATE INDEX IF NOT EXISTS idx_tasks_timestamp ON tasks(timestamp)',
+    'CREATE INDEX IF NOT EXISTS idx_checkins_timestamp ON check_ins(timestamp DESC)',
+    'CREATE INDEX IF NOT EXISTS idx_transactions_expense_date ON transactions(expenseDate DESC)',
+    'CREATE INDEX IF NOT EXISTS idx_pomodoro_sessions_completed_at ON pomodoro_sessions(completedAt DESC)',
   ];
 }

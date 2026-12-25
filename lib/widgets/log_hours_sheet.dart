@@ -42,7 +42,6 @@ class LogHoursSheet extends StatefulWidget {
 }
 
 class _LogHoursSheetState extends State<LogHoursSheet> {
-  static final DateFormat _dayFormat = DateFormat('MMM d');
   static final DateFormat _timeFormat = DateFormat('h:mm a');
 
   static const List<int> _presetMinutes =
@@ -416,6 +415,7 @@ class _LogHoursSheetState extends State<LogHoursSheet> {
     );
   }
 
+  // ignore: unused_element
   Widget _buildSourceSelector() {
     return Row(
       children: [
@@ -1084,6 +1084,7 @@ class _HourChoiceChip extends StatelessWidget {
   }
 }
 
+// ignore: unused_element
 class _TimeField extends StatelessWidget {
   final String label;
   final DateTime dateTime;

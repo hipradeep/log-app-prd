@@ -161,7 +161,7 @@ class _WaterHistoryMonthsScreenState extends State<WaterHistoryMonthsScreen> {
               bottom: MediaQuery.paddingOf(context).bottom + 24,
             ),
             itemCount: _monthsForSelectedYear.length,
-            separatorBuilder: (_, __) => const VGapMd(),
+            separatorBuilder: (_, _) => const VGapMd(),
             itemBuilder: (context, index) {
               final monthDate = _monthsForSelectedYear[index];
               return ActivityMonthCalendarCard(

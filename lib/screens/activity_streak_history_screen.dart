@@ -31,6 +31,7 @@ class _ActivityStreakHistoryScreenState
 
   late final DateTime _today;
   late final Map<int, double> _dailyProgress;
+  late final Set<int> _skippedDays;
   late final DateTime _minStartMonth;
   late final int _minYear;
   late final int _maxYear;
@@ -47,6 +48,7 @@ class _ActivityStreakHistoryScreenState
       widget.checkIns,
       widget.tasks,
     );
+    _skippedDays = ActivityStreakCard.buildSkippedDaysSet(widget.checkIns);
 
     DateTime earliest = widget.activity.startDate ?? _today;
     for (final c in widget.checkIns) {
@@ -155,7 +157,7 @@ class _ActivityStreakHistoryScreenState
               bottom: MediaQuery.paddingOf(context).bottom + 24,
             ),
             itemCount: _monthsForSelectedYear.length,
-            separatorBuilder: (_, __) => const VGapMd(),
+            separatorBuilder: (_, _) => const VGapMd(),
             itemBuilder: (context, index) {
               final monthDate = _monthsForSelectedYear[index];
               return ActivityMonthCalendarCard(
@@ -164,6 +166,7 @@ class _ActivityStreakHistoryScreenState
                 monthLabel: _monthLabelFormat.format(monthDate),
                 today: _today,
                 dailyProgress: _dailyProgress,
+                skippedDays: _skippedDays,
               );
             },
           ),
@@ -178,6 +181,7 @@ class ActivityMonthCalendarCard extends StatelessWidget {
   final String monthLabel;
   final DateTime today;
   final Map<int, double> dailyProgress;
+  final Set<int> skippedDays;
 
   const ActivityMonthCalendarCard({
     super.key,
@@ -185,6 +189,7 @@ class ActivityMonthCalendarCard extends StatelessWidget {
     required this.monthLabel,
     required this.today,
     required this.dailyProgress,
+    this.skippedDays = const {},
   });
 
   static const List<String> _weekInitials = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -245,9 +250,11 @@ class ActivityMonthCalendarCard extends StatelessWidget {
                     return const Expanded(child: SizedBox(height: 30));
                   }
                   final date = DateTime(monthDate.year, monthDate.month, day);
+                  final dateKey = ActivityStreakCard.dateKey(date);
+                  final isSkipped = !date.isAfter(today) && skippedDays.contains(dateKey);
                   final progress = date.isAfter(today)
                       ? 0.0
-                      : (dailyProgress[ActivityStreakCard.dateKey(date)] ?? 0.0);
+                      : (dailyProgress[dateKey] ?? 0.0);
 
                   Widget cellContent;
                   if (progress >= 1.0) {
@@ -262,6 +269,20 @@ class ActivityMonthCalendarCard extends StatelessWidget {
                         Icons.check_rounded,
                         color: Colors.white,
                         size: 15,
+                      ),
+                    );
+                  } else if (isSkipped) {
+                    cellContent = Container(
+                      width: 26,
+                      height: 26,
+                      decoration: const BoxDecoration(
+                        color: AppTheme.warningColor,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.double_arrow_rounded,
+                        color: Colors.white,
+                        size: 14,
                       ),
                     );
                   } else if (progress > 0.0) {

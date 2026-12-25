@@ -11,7 +11,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 ///   - waterSettingsBox → WaterService (single WaterSettings object)
 ///
 /// No Hive adapters needed — all data is stored as plain
-/// Map<String, dynamic> and converted via .fromJson() / .toJson().
+/// `Map<String, dynamic>` and converted via .fromJson() / .toJson().
 class HiveService {
   HiveService._();
 

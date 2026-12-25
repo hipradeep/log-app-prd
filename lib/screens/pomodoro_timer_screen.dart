@@ -813,7 +813,7 @@ class _FocusControls extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'Session Completed! Ã°Å¸Å½â€°',
+            'Session Completed! 🎉',
             style: TextStyle(
               color: AppTheme.textPrimaryColor(context),
               fontWeight: FontWeight.bold,

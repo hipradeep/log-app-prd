@@ -91,22 +91,31 @@ class ActivityStreakCard extends StatelessWidget {
                   ),
                 ),
                 const VGapMd(),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: List.generate(7, (index) {
-                    final date = weekStart.add(Duration(days: index));
-                    final isToday = date == today;
-                    final progress = date.isAfter(today)
-                        ? 0.0
-                        : (dailyProgress[_dateKey(date)] ?? 0.0);
-                    return Expanded(
-                      child: _WeekDayRing(
-                        label: _weekLetters[index],
-                        progress: progress,
-                        isToday: isToday,
-                      ),
+                Builder(
+                  builder: (context) {
+                    final skippedDays = buildSkippedDaysSet(checkIns);
+                    return Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: List.generate(7, (index) {
+                        final date = weekStart.add(Duration(days: index));
+                        final isToday = date == today;
+                        final key = _dateKey(date);
+                        final isSkipped =
+                            !date.isAfter(today) && skippedDays.contains(key);
+                        final progress = date.isAfter(today)
+                            ? 0.0
+                            : (dailyProgress[key] ?? 0.0);
+                        return Expanded(
+                          child: _WeekDayRing(
+                            label: _weekLetters[index],
+                            progress: progress,
+                            isToday: isToday,
+                            isSkipped: isSkipped,
+                          ),
+                        );
+                      }),
                     );
-                  }),
+                  },
                 ),
               ],
             ),
@@ -139,6 +148,13 @@ class ActivityStreakCard extends StatelessWidget {
     }
     if (activity.repeatDays.isEmpty) return true;
     return activity.repeatDays.contains(date.weekday);
+  }
+
+  static Set<int> buildSkippedDaysSet(List<CheckIn> checkIns) {
+    return {
+      for (final c in checkIns)
+        if (c.skipped) _dateKey(c.timestamp),
+    };
   }
 
   static Map<int, double> buildDailyProgressMap(
@@ -342,11 +358,13 @@ class _WeekDayRing extends StatelessWidget {
   final String label;
   final double progress;
   final bool isToday;
+  final bool isSkipped;
 
   const _WeekDayRing({
     required this.label,
     required this.progress,
     required this.isToday,
+    this.isSkipped = false,
   });
 
   @override
@@ -375,13 +393,29 @@ class _WeekDayRing extends StatelessWidget {
                     color: AppTheme.primaryColor,
                   ),
                 )
-              : CustomPaint(
-                  painter: _RingProgressPainter(
-                    progress: progress.clamp(0.0, 1.0),
-                    trackColor: baseBorder,
-                    progressColor: AppTheme.primaryColor,
-                  ),
-                ),
+              : isSkipped
+                  ? Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppTheme.warningColor.withValues(alpha: 0.16),
+                        border: Border.all(
+                          color: AppTheme.warningColor,
+                          width: 1.7,
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.double_arrow_rounded,
+                        size: 12,
+                        color: AppTheme.warningColor,
+                      ),
+                    )
+                  : CustomPaint(
+                      painter: _RingProgressPainter(
+                        progress: progress.clamp(0.0, 1.0),
+                        trackColor: baseBorder,
+                        progressColor: AppTheme.primaryColor,
+                      ),
+                    ),
         ),
         const SizedBox(height: 6),
         Text(

@@ -13,12 +13,14 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 
 object PomodoroTimerNotificationManager {
-    const val CHANNEL_ID = "pomodoro_session_ongoing_channel"
-    const val CHANNEL_NAME = "Active Focus Session"
+    // Keep channel ids aligned with the Dart NotificationService so the user
+    // sees a single set of channels in system settings.
+    const val CHANNEL_ID = "pomodoro_timer_channel_v3"
+    const val CHANNEL_NAME = "Pomodoro Active Timer"
     const val NOTIFICATION_ID = 7777
 
-    const val REMINDER_CHANNEL_ID = "activity_reminder_channel"
-    const val REMINDER_CHANNEL_NAME = "Activity Reminders"
+    const val REMINDER_CHANNEL_ID = "reminder_channel_v3"
+    const val REMINDER_CHANNEL_NAME = "Reminders"
 
     const val ACTION_TOGGLE_TIMER = "com.pradeepapp.log.ACTION_TOGGLE_TIMER"
     const val ACTION_STOP_TIMER = "com.pradeepapp.log.ACTION_STOP_TIMER"
@@ -54,6 +56,7 @@ object PomodoroTimerNotificationManager {
         isRunning: Boolean
     ) {
         createNotificationChannel(context)
+        if (!ActivityReminderScheduler.canPostNotifications(context)) return
 
         currentTitle = title
         currentSubtitle = subtitle
@@ -122,7 +125,7 @@ object PomodoroTimerNotificationManager {
         }
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_timer)
             .setCustomContentView(remoteViews)
             .setCustomBigContentView(remoteViews)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
@@ -172,6 +175,7 @@ object PomodoroTimerNotificationManager {
         symbol: String = ""
     ) {
         createReminderChannel(context)
+        if (!ActivityReminderScheduler.canPostNotifications(context)) return
 
         val remoteViews = RemoteViews(context.packageName, R.layout.notification_activity_reminder)
         remoteViews.setTextViewText(R.id.notification_activity_title, title)
@@ -203,7 +207,7 @@ object PomodoroTimerNotificationManager {
         )
 
         val builder = NotificationCompat.Builder(context, REMINDER_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_timer)
             .setCustomContentView(remoteViews)
             .setCustomBigContentView(remoteViews)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())

@@ -2,20 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:log/core/core_ui.dart';
+import '../models/note_block.dart';
+import '../models/note_color.dart';
 import '../models/note_entity.dart';
 import '../services/note_service.dart';
-
-class MoodItem {
-  final String emoji;
-  final String label;
-  final Color glowColor;
-
-  const MoodItem({
-    required this.emoji,
-    required this.label,
-    required this.glowColor,
-  });
-}
+import '../widgets/note_options_sheet.dart';
 
 class NoteWriteController extends ChangeNotifier {
   final NoteEntity? existingEntry;
@@ -23,9 +14,10 @@ class NoteWriteController extends ChangeNotifier {
   late final TextEditingController contentController;
   late final FocusNode titleFocusNode;
   late final FocusNode contentFocusNode;
-  
+
   late DateTime timestamp;
   late String selectedMood;
+  late String selectedColor;
   late bool isPinned;
   late List<String> tags;
   late String selectedType;
@@ -34,10 +26,14 @@ class NoteWriteController extends ChangeNotifier {
   String _lastSavedTitle = '';
   String _lastSavedContent = '';
   String _lastSavedMood = '';
+  String _lastSavedColor = '';
   bool _lastSavedPinned = false;
   String _lastSavedType = 'note';
   DateTime? _lastSavedTimestamp;
-  
+
+  final List<NoteBlock> _blocks = [];
+  final List<NoteBlock> _retiredBlocks = [];
+
   // History for content undo/redo
   final List<String> _history = [];
   int _historyIndex = -1;
@@ -46,13 +42,14 @@ class NoteWriteController extends ChangeNotifier {
   NoteWriteController({this.existingEntry, String? initialTitle}) {
     noteId = existingEntry?.id;
     selectedMood = existingEntry?.mood ?? '📝';
+    selectedColor = NoteColorTag.normalizeHex(existingEntry?.color) ?? '';
     isPinned = existingEntry?.isPinned ?? false;
-    tags = existingEntry?.tags ?? <String>[];
+    tags = NoteColorTag.visibleTags(existingEntry?.tags ?? const <String>[]);
     selectedType = existingEntry?.type ?? 'note';
-    
+
     final titleText = existingEntry?.title ?? initialTitle ?? '';
     final contentText = existingEntry?.content ?? '';
-    
+
     titleController = TextEditingController.fromValue(
       TextEditingValue(
         text: titleText,
@@ -72,6 +69,7 @@ class NoteWriteController extends ChangeNotifier {
     _lastSavedTitle = existingEntry?.title ?? '';
     _lastSavedContent = existingEntry?.content ?? '';
     _lastSavedMood = existingEntry?.mood ?? '';
+    _lastSavedColor = NoteColorTag.normalizeHex(existingEntry?.color) ?? '';
     _lastSavedPinned = existingEntry?.isPinned ?? false;
     _lastSavedType = existingEntry?.type ?? 'note';
     _lastSavedTimestamp = existingEntry?.timestamp;
@@ -80,12 +78,73 @@ class NoteWriteController extends ChangeNotifier {
     _history.add(contentController.text);
     _historyIndex = 0;
 
+    // Decode the stored plain text into editable blocks.
+    for (final data in NoteBlockCodec.decode(contentController.text)) {
+      final block = NoteBlock.fromData(data);
+      block.controller.addListener(_onBlockChanged);
+      _blocks.add(block);
+    }
+
     contentController.addListener(_onContentChanged);
+  }
+
+  List<NoteBlock> get blocks => _blocks;
+
+  String get serializedContent =>
+      NoteBlockCodec.encode(_blocks.map((block) => block.toData()));
+
+  int get characterCount =>
+      _blocks.fold(0, (sum, block) => sum + block.controller.text.runes.length);
+
+  String? get selectedColorHex => NoteColorTag.normalizeHex(selectedColor);
+
+  void _onBlockChanged() {
+    _syncContentFromBlocks();
+    notifyListeners();
+  }
+
+  void _syncContentFromBlocks() {
+    final serialized = serializedContent;
+    if (contentController.text == serialized) return;
+    contentController.text = serialized;
+  }
+
+  void addBlock(NoteBlockKind kind) {
+    final block = NoteBlock.fromData(NoteBlockData(kind: kind, text: ''));
+    block.controller.addListener(_onBlockChanged);
+    _blocks.add(block);
+    _syncContentFromBlocks();
+    notifyListeners();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_blocks.contains(block)) block.focusNode.requestFocus();
+    });
+  }
+
+  void removeBlock(NoteBlock block) {
+    if (!_blocks.remove(block)) return;
+    block.controller.removeListener(_onBlockChanged);
+    _retiredBlocks.add(block);
+    if (_blocks.isEmpty) {
+      final replacement = NoteBlock.fromData(
+        const NoteBlockData(kind: NoteBlockKind.text, text: ''),
+      );
+      replacement.controller.addListener(_onBlockChanged);
+      _blocks.add(replacement);
+    }
+    _syncContentFromBlocks();
+    notifyListeners();
+  }
+
+  void toggleChecklist(NoteBlock block) {
+    if (block.kind != NoteBlockKind.checklist) return;
+    block.isChecked = !block.isChecked;
+    _syncContentFromBlocks();
+    notifyListeners();
   }
 
   void _onContentChanged() {
     if (_isPerformingUndoRedo) return;
-    
+
     final currentText = contentController.text;
     if (_historyIndex >= 0 && currentText == _history[_historyIndex]) return;
 
@@ -140,6 +199,16 @@ class NoteWriteController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void updateTags(List<String> newTags) {
+    tags = NoteColorTag.visibleTags(newTags);
+    notifyListeners();
+  }
+
+  void updateColor(String? hex) {
+    selectedColor = NoteColorTag.normalizeHex(hex) ?? '';
+    notifyListeners();
+  }
+
   void togglePin() {
     isPinned = !isPinned;
     notifyListeners();
@@ -157,21 +226,28 @@ class NoteWriteController extends ChangeNotifier {
     required String mood,
     required bool pinned,
     required DateTime time,
+    String color = '',
     String type = 'note',
   }) {
     noteId = id;
     _lastSavedTitle = title;
     _lastSavedContent = content;
     _lastSavedMood = mood;
+    _lastSavedColor = color;
     _lastSavedPinned = pinned;
     _lastSavedType = type;
     _lastSavedTimestamp = time;
   }
 
+  /// Whether the user actually typed a heading or description.
+  bool get hasUserContent =>
+      titleController.text.trim().isNotEmpty || contentController.text.trim().isNotEmpty;
+
   bool get isDirty {
     final currentTitle = titleController.text.trim();
     final currentContent = contentController.text.trim();
     final currentMood = selectedMood;
+    final currentColor = selectedColor;
     final currentPinned = isPinned;
     final currentType = selectedType;
     final currentTime = timestamp;
@@ -183,6 +259,7 @@ class NoteWriteController extends ChangeNotifier {
     return currentTitle != _lastSavedTitle ||
         currentContent != _lastSavedContent ||
         currentMood != _lastSavedMood ||
+        currentColor != _lastSavedColor ||
         currentPinned != _lastSavedPinned ||
         currentType != _lastSavedType ||
         (currentTime.millisecondsSinceEpoch != _lastSavedTimestamp?.millisecondsSinceEpoch);
@@ -191,6 +268,15 @@ class NoteWriteController extends ChangeNotifier {
   @override
   void dispose() {
     contentController.removeListener(_onContentChanged);
+    for (final block in _blocks) {
+      block.controller.removeListener(_onBlockChanged);
+      block.dispose();
+    }
+    _blocks.clear();
+    for (final block in _retiredBlocks) {
+      block.dispose();
+    }
+    _retiredBlocks.clear();
     titleController.dispose();
     contentController.dispose();
     titleFocusNode.dispose();
@@ -218,20 +304,6 @@ class _NoteWriteScreenState extends State<NoteWriteScreen> with WidgetsBindingOb
   late final NoteWriteController _writeController;
   final NoteService _noteService = NoteService();
   bool _isExplicitlySavingOrDeleting = false;
-
-  final List<MoodItem> _moods = const [
-    MoodItem(emoji: '📝', label: 'Note', glowColor: Colors.grey),
-    MoodItem(emoji: '😊', label: 'Happy', glowColor: Colors.amber),
-    MoodItem(emoji: '🚀', label: 'Productive', glowColor: Colors.blue),
-    MoodItem(emoji: '🌌', label: 'Peaceful', glowColor: Colors.purple),
-    MoodItem(emoji: '😔', label: 'Sad', glowColor: Colors.teal),
-    MoodItem(emoji: '🔥', label: 'Energized', glowColor: Colors.deepOrange),
-    MoodItem(emoji: '💤', label: 'Tired', glowColor: Colors.blueGrey),
-    MoodItem(emoji: '🎉', label: 'Excited', glowColor: Colors.pink),
-    MoodItem(emoji: '🧠', label: 'Focused', glowColor: Colors.indigo),
-    MoodItem(emoji: '🌳', label: 'Grateful', glowColor: Colors.green),
-    MoodItem(emoji: '❤️', label: 'Loved', glowColor: Colors.red),
-  ];
 
   @override
   void initState() {
@@ -264,20 +336,33 @@ class _NoteWriteScreenState extends State<NoteWriteScreen> with WidgetsBindingOb
     final title = _writeController.titleController.text.trim();
     final content = _writeController.contentController.text.trim();
     final mood = _writeController.selectedMood;
+    final color = _writeController.selectedColor;
     final pinned = _writeController.isPinned;
     final time = _writeController.timestamp;
     final tags = _writeController.tags;
     final type = _writeController.selectedType;
 
+    // Never create a note with an empty heading and description.
+    if (_writeController.noteId == null && !_writeController.hasUserContent) return;
+
     if (_writeController.isDirty) {
       try {
         if (id == null) {
-          final newId = await _noteService.addEntry(title, content, mood, tags, isPinned: pinned, type: type);
+          final newId = await _noteService.addEntry(
+            title,
+            content,
+            mood,
+            tags,
+            color: color,
+            isPinned: pinned,
+            type: type,
+          );
           _writeController.markAsSaved(
             id: newId,
             title: title,
             content: content,
             mood: mood,
+            color: color,
             pinned: pinned,
             time: time,
             type: type,
@@ -289,6 +374,7 @@ class _NoteWriteScreenState extends State<NoteWriteScreen> with WidgetsBindingOb
             content,
             mood,
             tags,
+            color: color,
             isPinned: pinned,
             type: type,
             isAcknowledged: type == 'reminder' ? false : null,
@@ -298,6 +384,7 @@ class _NoteWriteScreenState extends State<NoteWriteScreen> with WidgetsBindingOb
             title: title,
             content: content,
             mood: mood,
+            color: color,
             pinned: pinned,
             time: time,
             type: type,
@@ -316,15 +403,27 @@ class _NoteWriteScreenState extends State<NoteWriteScreen> with WidgetsBindingOb
     final title = _writeController.titleController.text.trim();
     final content = _writeController.contentController.text.trim();
     final mood = _writeController.selectedMood;
+    final color = _writeController.selectedColor;
     final pinned = _writeController.isPinned;
     final tags = _writeController.tags;
     final type = _writeController.selectedType;
+
+    // Never create a note with an empty heading and description.
+    if (_writeController.noteId == null && !_writeController.hasUserContent) return;
 
     if (_writeController.isDirty) {
       _isExplicitlySavingOrDeleting = true;
       try {
         if (id == null) {
-          await _noteService.addEntry(title, content, mood, tags, isPinned: pinned, type: type);
+          await _noteService.addEntry(
+            title,
+            content,
+            mood,
+            tags,
+            color: color,
+            isPinned: pinned,
+            type: type,
+          );
         } else {
           await _noteService.updateEntry(
             id,
@@ -332,6 +431,7 @@ class _NoteWriteScreenState extends State<NoteWriteScreen> with WidgetsBindingOb
             content,
             mood,
             tags,
+            color: color,
             isPinned: pinned,
             type: type,
             isAcknowledged: type == 'reminder' ? false : null,
@@ -343,230 +443,59 @@ class _NoteWriteScreenState extends State<NoteWriteScreen> with WidgetsBindingOb
     }
   }
 
-  void _handleDelete() {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppTheme.surface(context),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTheme.defaultBorderRadius),
-        ),
-        title: Text(
-          'Delete Note?',
-          style: AppTheme.headingSmall,
-        ),
-        content: Text(
-          'Are you sure you want to delete this note? This action cannot be undone.',
-          style: AppTheme.bodyMedium,
-        ),
-        actions: [
-          TextButton(
-            onPressed: _popDialog,
-            child: Text(
-              'CANCEL',
-              style: TextStyle(color: AppTheme.textSecondaryColor(context)),
-            ),
-          ),
-          TextButton(
-            onPressed: _confirmDelete,
-            child: const Text(
-              'DELETE',
-              style: TextStyle(color: AppTheme.errorColor, fontWeight: FontWeight.bold),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _popDialog() {
-    Navigator.pop(context);
-  }
-
-  void _confirmDelete() async {
+  Future<void> _deleteNote() async {
     _isExplicitlySavingOrDeleting = true;
-    Navigator.pop(context); // Pop dialog
-    
     final id = _writeController.noteId;
     if (id != null) {
       try {
         await _noteService.deleteEntry(id);
-        if (mounted) {
-          AppToast.show(
-            context: context,
-            message: 'Note deleted 🗑️',
-            backgroundColor: AppTheme.errorColor,
-          );
-        }
       } catch (e) {
         debugPrint('Error deleting note: $e');
       }
     }
-    
-    if (mounted) {
-      Navigator.pop(context); // Return to notes list
+    if (!mounted) return;
+    AppToast.show(
+      context: context,
+      message: 'Note deleted 🗑️',
+      backgroundColor: AppTheme.errorColor,
+    );
+    final route = ModalRoute.of(context);
+    if (route != null) {
+      Navigator.of(context).removeRoute(route);
+    } else {
+      Navigator.of(context).maybePop();
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    Theme.of(context);
-    
-    return PopScope(
-      canPop: true,
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop) {
-          _saveOnPop();
-        }
-      },
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        resizeToAvoidBottomInset: true,
-        body: FullScreenPage(
-          showScaffold: false,
-          isScrollable: true,
-          title: widget.existingEntry != null ? 'Edit note' : 'New note',
-          showBackButton: true,
-          actions: [
-            Transform.translate(
-              offset: const Offset(8, 0),
-              child: ListenableBuilder(
-                listenable: _writeController,
-                builder: (context, _) {
-                  return AppPopupMenuButton(
-                    onSelected: (value) {
-                      if (value == 'pin') {
-                        _writeController.togglePin();
-                      } else if (value == 'delete') {
-                        _handleDelete();
-                      }
-                    },
-                    itemBuilder: (BuildContext context) => [
-                      PopupMenuItem<String>(
-                        value: 'pin',
-                        child: Row(
-                          children: [
-                            Icon(
-                              _writeController.isPinned
-                                  ? Icons.push_pin_rounded
-                                  : Icons.push_pin_outlined,
-                              color: _writeController.isPinned
-                                  ? AppTheme.primaryColor
-                                  : Theme.of(context).iconTheme.color,
-                              size: 20,
-                            ),
-                            const HGapSm(),
-                            Text(_writeController.isPinned ? 'Unpin Note' : 'Pin Note'),
-                          ],
-                        ),
-                      ),
-                      if (widget.existingEntry != null)
-                        const PopupMenuItem<String>(
-                          value: 'delete',
-                          child: Row(
-                            children: [
-                              Icon(Icons.delete_outline_rounded, color: AppTheme.errorColor, size: 20),
-                              HGapSm(),
-                              Text('Delete Note', style: TextStyle(color: AppTheme.errorColor)),
-                            ],
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
-            ),
-          ],
-          children: [
-            const VGapSm(),
-            Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  NoteTitleField(controller: _writeController),
-                  Divider(color: AppTheme.borderColor(context), height: 1),
-                  const VGapXs(),
-                  NoteDateField(controller: _writeController),
-                  const VGapSm(),
-                  NoteMoodSelector(controller: _writeController, moods: _moods),
-                  const VGapSm(),
-                  Divider(color: AppTheme.borderColor(context), height: 1),
-                  const VGapMd(),
-                  NoteContentField(controller: _writeController),
-                  const VGapMd(),
-                  Divider(color: AppTheme.borderColor(context), height: 1),
-                  const VGapMd(),
-                  NoteTypeSelector(controller: _writeController),
-                  const VGapXl(),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+  Future<void> _duplicateNote() async {
+    final title = _writeController.titleController.text.trim();
+    final content = _writeController.contentController.text.trim();
+    try {
+      await _noteService.addEntry(
+        title.isEmpty ? 'Untitled copy' : '$title (copy)',
+        content,
+        _writeController.selectedMood,
+        List<String>.from(_writeController.tags),
+        color: _writeController.selectedColor,
+        isPinned: false,
+        type: _writeController.selectedType,
+      );
+      if (!mounted) return;
+      AppToast.show(context: context, message: 'Note copied');
+    } catch (e) {
+      if (!mounted) return;
+      AppToast.show(
+        context: context,
+        message: 'Failed to copy note: $e',
+        backgroundColor: AppTheme.errorColor,
+      );
+    }
   }
-}
 
-class NoteTitleField extends StatelessWidget {
-  final NoteWriteController controller;
-
-  const NoteTitleField({
-    super.key,
-    required this.controller,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return TextFormField(
-      controller: controller.titleController,
-      focusNode: controller.titleFocusNode,
-      style: GoogleFonts.outfit(
-        fontSize: 28,
-        fontWeight: FontWeight.bold,
-        color: AppTheme.textPrimaryColor(context),
-      ),
-      maxLines: null,
-      keyboardType: TextInputType.multiline,
-      textInputAction: TextInputAction.newline,
-      decoration: InputDecoration(
-        hintText: 'Title',
-        hintStyle: GoogleFonts.outfit(
-          fontSize: 28,
-          fontWeight: FontWeight.bold,
-          color: AppTheme.hintColor(context),
-        ),
-        border: InputBorder.none,
-        focusedBorder: InputBorder.none,
-        enabledBorder: InputBorder.none,
-        errorBorder: InputBorder.none,
-        disabledBorder: InputBorder.none,
-        contentPadding: EdgeInsets.zero,
-        filled: false,
-      ),
-      validator: (val) {
-        if (val == null || val.trim().isEmpty) {
-          return 'Please enter a title';
-        }
-        return null;
-      },
-    );
-  }
-}
-
-class NoteDateField extends StatelessWidget {
-  final NoteWriteController controller;
-
-  const NoteDateField({
-    super.key,
-    required this.controller,
-  });
-
-  Future<void> _selectDate(BuildContext context) async {
-    final DateTime? picked = await showDatePicker(
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
       context: context,
-      initialDate: controller.timestamp,
+      initialDate: _writeController.timestamp,
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
       builder: (context, child) {
@@ -592,60 +521,219 @@ class NoteDateField extends StatelessWidget {
         );
       },
     );
-    if (picked != null) {
-      final originalTime = controller.timestamp;
-      final newDateTime = DateTime(
-        picked.year,
-        picked.month,
-        picked.day,
-        originalTime.hour,
-        originalTime.minute,
-        originalTime.second,
-      );
-      controller.updateTimestamp(newDateTime);
-    }
+    if (picked == null) return;
+    final original = _writeController.timestamp;
+    _writeController.updateTimestamp(DateTime(
+      picked.year,
+      picked.month,
+      picked.day,
+      original.hour,
+      original.minute,
+      original.second,
+    ));
+  }
+
+  Future<void> _showAddBlockSheet() async {
+    final kind = await showModalBottomSheet<NoteBlockKind>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const _AddBlockSheet(),
+    );
+    if (kind != null) _writeController.addBlock(kind);
+  }
+
+  NoteEntity _draftEntity() {
+    return NoteEntity(
+      id: _writeController.noteId ?? '',
+      title: _writeController.titleController.text.trim(),
+      content: _writeController.contentController.text,
+      timestamp: _writeController.timestamp,
+      mood: _writeController.selectedMood,
+      color: _writeController.selectedColor,
+      tags: List<String>.from(_writeController.tags),
+      isPinned: _writeController.isPinned,
+      type: _writeController.selectedType,
+    );
+  }
+
+  Future<void> _openOptionsSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => NoteOptionsSheet(
+        entry: _draftEntity(),
+        onDelete: _deleteNote,
+        onPinToggle: _writeController.togglePin,
+        onDuplicate: _duplicateNote,
+        selectedColorHex: _writeController.selectedColorHex,
+        onColorSelected: _writeController.updateColor,
+        selectedType: _writeController.selectedType,
+        onTypeChanged: _writeController.updateType,
+        tags: _writeController.tags,
+        onTagsChanged: _writeController.updateTags,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) {
-        final formattedDate = DateFormat('d MMMM yyyy').format(controller.timestamp);
-        return InkWell(
-          onTap: () => _selectDate(context),
-          borderRadius: BorderRadius.circular(4),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.calendar_today_rounded,
-                  size: 14,
-                  color: AppTheme.textSecondaryColor(context),
-                ),
-                const HGapSm(),
-                Text(
-                  formattedDate,
-                  style: AppTheme.bodySmall.copyWith(
-                    color: AppTheme.textSecondaryColor(context),
-                    fontWeight: FontWeight.w500,
+    Theme.of(context);
+
+    return PopScope(
+      canPop: true,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) {
+          _saveOnPop();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: AppTheme.background(context),
+        resizeToAvoidBottomInset: true,
+        body: SafeArea(
+          child: Column(
+            children: [
+              _buildTopBar(context),
+              Expanded(
+                child: SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        NoteTitleField(controller: _writeController),
+                        const VGapSm(),
+                        _buildMetaLine(context),
+                        const VGapLg(),
+                        _NoteBlocksEditor(controller: _writeController),
+                      ],
+                    ),
                   ),
                 ),
-              ],
-            ),
+              ),
+              _buildBottomBar(context),
+            ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTopBar(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      child: Row(
+        children: [
+          _CircleIconButton(
+            icon: Icons.arrow_back_ios_new_rounded,
+            onTap: () => Navigator.maybePop(context),
+          ),
+          const Spacer(),
+          ListenableBuilder(
+            listenable: _writeController,
+            builder: (context, _) {
+              return _TypeBadge(type: _writeController.selectedType);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMetaLine(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _writeController,
+      builder: (context, _) {
+        final timestamp = DateFormat('EEE, HH:mm').format(_writeController.timestamp);
+        return Row(
+          children: [
+            Expanded(
+              child: InkWell(
+                onTap: _pickDate,
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '$timestamp  |  ${_writeController.characterCount} characters',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTheme.bodySmall.copyWith(
+                            color: AppTheme.textSecondaryColor(context),
+                            fontSize: 12,
+                            letterSpacing: 0.2,
+                          ),
+                        ),
+                      ),
+                      const HGapXs(),
+                      Icon(
+                        Icons.edit_calendar_outlined,
+                        size: 13,
+                        color: AppTheme.textSecondaryColor(context).withValues(alpha: 0.7),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (_writeController.isPinned)
+              Icon(Icons.push_pin_rounded, size: 14, color: AppTheme.primaryColor),
+          ],
         );
       },
     );
   }
+
+  Widget _buildBottomBar(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      decoration: BoxDecoration(
+        color: AppTheme.surface(context),
+        border: Border(top: BorderSide(color: AppTheme.borderColor(context))),
+      ),
+      child: Row(
+        children: [
+          _CircleIconButton(
+            icon: Icons.add_rounded,
+            filled: true,
+            onTap: _showAddBlockSheet,
+          ),
+          Expanded(
+            child: ListenableBuilder(
+              listenable: _writeController,
+              builder: (context, _) {
+                final timestamp = DateFormat('EEE, HH:mm').format(_writeController.timestamp);
+                return Text(
+                  '$timestamp  |  ${_writeController.characterCount} characters',
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.bodySmall.copyWith(
+                    color: AppTheme.textSecondaryColor(context),
+                    fontSize: 11,
+                  ),
+                );
+              },
+            ),
+          ),
+          _CircleIconButton(
+            icon: Icons.more_horiz_rounded,
+            onTap: _openOptionsSheet,
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-class NoteContentField extends StatelessWidget {
+class NoteTitleField extends StatelessWidget {
   final NoteWriteController controller;
 
-  const NoteContentField({
+  const NoteTitleField({
     super.key,
     required this.controller,
   });
@@ -653,20 +741,23 @@ class NoteContentField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return TextFormField(
-      controller: controller.contentController,
-      focusNode: controller.contentFocusNode,
+      controller: controller.titleController,
+      focusNode: controller.titleFocusNode,
+      style: GoogleFonts.outfit(
+        fontSize: 25,
+        fontWeight: FontWeight.bold,
+        height: 1.2,
+        color: AppTheme.textPrimaryColor(context),
+      ),
       maxLines: null,
       keyboardType: TextInputType.multiline,
-      style: TextStyle(
-        color: AppTheme.textPrimaryColor(context),
-        fontSize: 16,
-        height: 1.6,
-      ),
+      textInputAction: TextInputAction.newline,
       decoration: InputDecoration(
-        hintText: 'Description',
-        hintStyle: TextStyle(
+        hintText: 'Title',
+        hintStyle: GoogleFonts.outfit(
+          fontSize: 25,
+          fontWeight: FontWeight.bold,
           color: AppTheme.hintColor(context),
-          fontSize: 16,
         ),
         border: InputBorder.none,
         focusedBorder: InputBorder.none,
@@ -675,10 +766,11 @@ class NoteContentField extends StatelessWidget {
         disabledBorder: InputBorder.none,
         contentPadding: EdgeInsets.zero,
         filled: false,
+        isDense: true,
       ),
       validator: (val) {
         if (val == null || val.trim().isEmpty) {
-          return 'Please write something before saving';
+          return 'Please enter a title';
         }
         return null;
       },
@@ -686,97 +778,25 @@ class NoteContentField extends StatelessWidget {
   }
 }
 
-class NoteMoodSelector extends StatelessWidget {
+class _NoteBlocksEditor extends StatelessWidget {
   final NoteWriteController controller;
-  final List<MoodItem> moods;
 
-  const NoteMoodSelector({
-    super.key,
-    required this.controller,
-    required this.moods,
-  });
+  const _NoteBlocksEditor({required this.controller});
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
-        final activeMood = moods.firstWhere(
-          (m) => m.emoji == controller.selectedMood,
-          orElse: () => moods.first,
-        );
-
         return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(
-              height: 36,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                padding: EdgeInsets.zero,
-                itemCount: moods.length,
-                itemBuilder: (context, index) {
-                  final moodItem = moods[index];
-                  final isSelected = controller.selectedMood == moodItem.emoji;
-                  final accentColor = isSelected ? moodItem.glowColor : AppTheme.borderColor(context);
-
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8, top: 2, bottom: 2),
-                    child: InkWell(
-                      onTap: () => controller.updateMood(moodItem.emoji),
-                      borderRadius: BorderRadius.circular(16),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: isSelected
-                              ? moodItem.glowColor.withValues(alpha: 0.15)
-                              : AppTheme.surface(context).withValues(alpha: 0.4),
-                          border: Border.all(
-                            color: accentColor,
-                            width: isSelected ? 2 : 1,
-                          ),
-                          boxShadow: isSelected
-                              ? [
-                                  BoxShadow(
-                                    color: moodItem.glowColor.withValues(alpha: 0.3),
-                                    blurRadius: 6,
-                                    spreadRadius: 0,
-                                    offset: const Offset(0, 1),
-                                  )
-                                ]
-                              : null,
-                        ),
-                        child: Center(
-                          child: moodItem.emoji.isEmpty
-                              ? Icon(
-                                  Icons.edit_note_rounded,
-                                  color: isSelected ? AppTheme.textPrimaryColor(context) : AppTheme.textSecondaryColor(context),
-                                  size: 18,
-                                )
-                              : Text(
-                                  moodItem.emoji,
-                                  style: const TextStyle(fontSize: 16),
-                                ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
+            for (final block in controller.blocks)
+              Padding(
+                key: ValueKey(block.id),
+                padding: const EdgeInsets.only(bottom: 6),
+                child: _NoteBlockTile(controller: controller, block: block),
               ),
-            ),
-            const VGapSm(),
-            Text(
-              activeMood.label,
-              style: AppTheme.bodySmall.copyWith(
-                color: activeMood.emoji.isEmpty ? AppTheme.textSecondaryColor(context) : activeMood.glowColor,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
           ],
         );
       },
@@ -784,89 +804,361 @@ class NoteMoodSelector extends StatelessWidget {
   }
 }
 
-class NoteTypeSelector extends StatelessWidget {
+class _NoteBlockTile extends StatelessWidget {
   final NoteWriteController controller;
+  final NoteBlock block;
 
-  const NoteTypeSelector({
-    super.key,
+  const _NoteBlockTile({
     required this.controller,
+    required this.block,
   });
 
-  static const List<({String value, String label, IconData icon})> _visibleTypes = [
-    (value: 'note', label: 'Note', icon: Icons.notes_rounded),
-    (value: 'reminder', label: 'Reminder', icon: Icons.notifications_active_outlined),
-  ];
+  InputDecoration _borderless(BuildContext context, String hint) {
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: AppTheme.bodyLarge.copyWith(
+        color: AppTheme.hintColor(context),
+        fontSize: 16,
+      ),
+      border: InputBorder.none,
+      focusedBorder: InputBorder.none,
+      enabledBorder: InputBorder.none,
+      errorBorder: InputBorder.none,
+      disabledBorder: InputBorder.none,
+      contentPadding: EdgeInsets.zero,
+      filled: false,
+      isDense: true,
+    );
+  }
+
+  Widget _removeButton(BuildContext context) {
+    return IconButton(
+      onPressed: () => controller.removeBlock(block),
+      icon: Icon(
+        Icons.close_rounded,
+        size: 16,
+        color: AppTheme.textSecondaryColor(context).withValues(alpha: 0.5),
+      ),
+      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+      padding: EdgeInsets.zero,
+      visualDensity: VisualDensity.compact,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) {
+    final canRemove = block.controller.text.isEmpty && controller.blocks.length > 1;
+
+    switch (block.kind) {
+      case NoteBlockKind.checklist:
         return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            for (int i = 0; i < _visibleTypes.length; i++) ...[
-              if (i > 0) const HGapSm(),
-              _NoteTypeChip(
-                label: _visibleTypes[i].label,
-                icon: _visibleTypes[i].icon,
-                isSelected: controller.selectedType == _visibleTypes[i].value,
-                onTap: () => controller.updateType(_visibleTypes[i].value),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: GestureDetector(
+                onTap: () => controller.toggleChecklist(block),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: block.isChecked ? AppTheme.primaryColor : Colors.transparent,
+                    border: Border.all(
+                      color: block.isChecked
+                          ? AppTheme.primaryColor
+                          : AppTheme.borderColor(context),
+                      width: 1.6,
+                    ),
+                  ),
+                  child: block.isChecked
+                      ? const Icon(Icons.check_rounded, size: 14, color: Colors.white)
+                      : null,
+                ),
+              ),
+            ),
+            const HGapSm(),
+            Expanded(
+              child: TextField(
+                controller: block.controller,
+                focusNode: block.focusNode,
+                maxLines: null,
+                keyboardType: TextInputType.multiline,
+                style: AppTheme.bodyLarge.copyWith(
+                  fontSize: 16,
+                  height: 1.5,
+                  color: block.isChecked
+                      ? AppTheme.textSecondaryColor(context)
+                      : AppTheme.textPrimaryColor(context),
+                  decoration: block.isChecked ? TextDecoration.lineThrough : null,
+                  decorationColor: AppTheme.textSecondaryColor(context),
+                ),
+                decoration: _borderless(context, 'Checklist item'),
+              ),
+            ),
+            if (canRemove) _removeButton(context),
+          ],
+        );
+
+      case NoteBlockKind.quote:
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.only(left: 12, top: 2, bottom: 2),
+                decoration: BoxDecoration(
+                  border: Border(
+                    left: BorderSide(color: AppTheme.primaryColor, width: 3),
+                  ),
+                ),
+                child: TextField(
+                  controller: block.controller,
+                  focusNode: block.focusNode,
+                  maxLines: null,
+                  keyboardType: TextInputType.multiline,
+                  style: AppTheme.bodyLarge.copyWith(
+                    fontSize: 16,
+                    height: 1.55,
+                    fontStyle: FontStyle.italic,
+                    color: AppTheme.textSecondaryColor(context),
+                  ),
+                  decoration: _borderless(context, 'Quote or callout'),
+                ),
+              ),
+            ),
+            if (canRemove) _removeButton(context),
+          ],
+        );
+
+      case NoteBlockKind.text:
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: TextField(
+                controller: block.controller,
+                focusNode: block.focusNode,
+                maxLines: null,
+                keyboardType: TextInputType.multiline,
+                style: AppTheme.bodyLarge.copyWith(
+                  fontSize: 16,
+                  height: 1.6,
+                  color: AppTheme.textPrimaryColor(context),
+                ),
+                decoration: _borderless(context, 'Start writing...'),
+              ),
+            ),
+            if (canRemove) _removeButton(context),
+          ],
+        );
+    }
+  }
+}
+
+class _CircleIconButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool filled;
+
+  const _CircleIconButton({
+    required this.icon,
+    required this.onTap,
+    this.filled = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: filled ? AppTheme.primaryColor : AppTheme.surface(context),
+      shape: const CircleBorder(),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: Container(
+          width: 40,
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: filled ? null : Border.all(color: AppTheme.borderColor(context)),
+          ),
+          child: Icon(
+            icon,
+            size: 19,
+            color: filled ? Colors.white : AppTheme.textPrimaryColor(context),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TypeBadge extends StatelessWidget {
+  final String type;
+
+  const _TypeBadge({required this.type});
+
+  @override
+  Widget build(BuildContext context) {
+    late final IconData icon;
+    late final String label;
+    late final Color color;
+
+    switch (type) {
+      case 'reminder':
+        icon = Icons.notifications_active_outlined;
+        label = 'Reminder';
+        color = AppTheme.warningColor;
+        break;
+      case 'hidden':
+        icon = Icons.lock_outline_rounded;
+        label = 'Hidden';
+        color = AppTheme.secondaryColor;
+        break;
+      default:
+        icon = Icons.notes_rounded;
+        label = 'Note';
+        color = AppTheme.primaryColor;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: color),
+          const HGapXs(),
+          Text(
+            label,
+            style: AppTheme.bodySmall.copyWith(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AddBlockSheet extends StatelessWidget {
+  const _AddBlockSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppTheme.surface(context),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border(top: BorderSide(color: AppTheme.borderColor(context))),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.borderColor(context),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const VGapMd(),
+              Text('Insert block', style: AppTheme.headingSmall.copyWith(fontSize: 16)),
+              const VGapSm(),
+              _AddBlockOption(
+                icon: Icons.notes_rounded,
+                label: 'Text',
+                description: 'A plain paragraph',
+                onTap: () => Navigator.pop(context, NoteBlockKind.text),
+              ),
+              _AddBlockOption(
+                icon: Icons.check_circle_outline_rounded,
+                label: 'Checklist',
+                description: 'A todo item with a circular checkbox',
+                onTap: () => Navigator.pop(context, NoteBlockKind.checklist),
+              ),
+              _AddBlockOption(
+                icon: Icons.format_quote_rounded,
+                label: 'Quote',
+                description: 'An indented callout with an accent bar',
+                onTap: () => Navigator.pop(context, NoteBlockKind.quote),
               ),
             ],
-          ],
-        );
-      },
+          ),
+        ),
+      ),
     );
   }
 }
 
-class _NoteTypeChip extends StatelessWidget {
-  final String label;
+class _AddBlockOption extends StatelessWidget {
   final IconData icon;
-  final bool isSelected;
+  final String label;
+  final String description;
   final VoidCallback onTap;
 
-  const _NoteTypeChip({
-    required this.label,
+  const _AddBlockOption({
     required this.icon,
-    required this.isSelected,
+    required this.label,
+    required this.description,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppTheme.primaryAccentColor(context);
-
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? accent.withValues(alpha: 0.14)
-              : AppTheme.surface(context).withValues(alpha: 0.4),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected ? accent : AppTheme.borderColor(context),
-            width: isSelected ? 1.5 : 1,
-          ),
-        ),
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              icon,
-              size: 16,
-              color: isSelected ? accent : AppTheme.textSecondaryColor(context),
+            Container(
+              width: 38,
+              height: 38,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppTheme.primaryColor.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 19, color: AppTheme.primaryColor),
             ),
-            const HGapXs(),
-            Text(
-              label,
-              style: AppTheme.bodySmall.copyWith(
-                color: isSelected ? accent : AppTheme.textSecondaryColor(context),
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+            const HGapMd(),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: AppTheme.bodyLarge.copyWith(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 15,
+                    ),
+                  ),
+                  const VGapXs(),
+                  Text(
+                    description,
+                    style: AppTheme.bodySmall.copyWith(
+                      color: AppTheme.textSecondaryColor(context),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

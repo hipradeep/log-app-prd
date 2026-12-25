@@ -153,6 +153,7 @@ class _RemindersSheetState extends State<RemindersSheet> {
           content,
           item.mood,
           item.tags,
+          color: item.color,
           isPinned: item.isPinned,
           type: 'reminder',
           isAcknowledged: contentEdited ? false : _isAcknowledged,

@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:log/core/core_ui.dart';
@@ -185,6 +184,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
     });
   }
 
+  // ignore: unused_element
   void _loadPaymentMethods() async {
     try {
       final list = await _cacheService.getPaymentModes();
@@ -229,6 +229,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
     return list.where((b) => b.isActive && !b.isPeriodOver).toList();
   }
 
+  // ignore: unused_element
   void _initBudgets() async {
     if (widget.budgets != null) {
       setState(() {

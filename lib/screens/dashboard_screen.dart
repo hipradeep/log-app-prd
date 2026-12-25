@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'dart:math';
 import 'package:intl/intl.dart';
 import '../theme/app_theme.dart';
 import '../utils/responsive.dart';
@@ -31,7 +30,6 @@ import '../services/cache_service.dart';
 import '../widgets/dashboard_quick_actions.dart';
 import '../widgets/add_transaction_sheet.dart';
 import '../widgets/water_log_sheet.dart';
-import '../widgets/rules_secrets_sheet.dart';
 import '../widgets/sticky_note_reminder_dialog.dart';
 import '../models/note_entity.dart';
 
@@ -400,9 +398,6 @@ class _DashboardScreenState extends State<DashboardScreen>
             actionLabel: 'Track Activities',
             onActionPressed: _navigateToTrackActivities,
           ),
-          _DashboardMenuCard(
-            onNotesTap: _openRulesSecretsSheet,
-          ),
           const VGapSm(),
         ],
       );
@@ -465,10 +460,6 @@ class _DashboardScreenState extends State<DashboardScreen>
             isCompletedList: true,
           ),
         ],
-        const VGapSm(),
-        _DashboardMenuCard(
-          onNotesTap: _openRulesSecretsSheet,
-        ),
         const VGapSm(),
       ],
     );
@@ -1146,36 +1137,11 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  void _openRulesSecretsSheet() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => const RulesSecretsSheet(),
-    );
-  }
-
   void _handleNewJournalAction() async {
-    int dayNum = 1;
-    try {
-      dayNum = await _noteService.getNextDayNumber();
-    } catch (e) {
-      // fallback to 1
-    }
-
-    if (!mounted) return;
-
-    String tagName = 'Daily';
-    if (_controller.activeActivities.isNotEmpty) {
-      final random = Random();
-      tagName = _controller.activeActivities[random.nextInt(_controller.activeActivities.length)].name;
-    }
-    final defaultTitle = 'Day $dayNum | "$tagName Feeling"';
-
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => NoteWriteScreen(initialTitle: defaultTitle),
+        builder: (context) => const NoteWriteScreen(),
       ),
     );
   }
@@ -1203,120 +1169,6 @@ class _DashboardScreenState extends State<DashboardScreen>
       context,
       MaterialPageRoute(
         builder: (context) => const TrackActivitiesScreen(),
-      ),
-    );
-  }
-}
-
-class _DashboardMenuCard extends StatelessWidget {
-  final VoidCallback onNotesTap;
-
-  const _DashboardMenuCard({
-    required this.onNotesTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-      decoration: BoxDecoration(
-        color: AppTheme.surface(context),
-        borderRadius: BorderRadius.circular(AppTheme.defaultBorderRadius),
-        border: Border.all(color: AppTheme.borderColor(context)),
-        boxShadow: [
-          BoxShadow(
-            color: AppTheme.shadowColor(context),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: _MenuTile(
-        icon: Icons.lock_outline_rounded,
-        iconColor: AppTheme.primaryColor,
-        iconBgColor: AppTheme.primaryColor.withValues(alpha: 0.12),
-        title: 'Personal Notes',
-        onTap: onNotesTap,
-      ),
-    );
-  }
-}
-
-class _MenuTile extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final Color iconBgColor;
-  final String title;
-  final int badgeCount;
-  final VoidCallback onTap;
-
-  const _MenuTile({
-    required this.icon,
-    required this.iconColor,
-    required this.iconBgColor,
-    required this.title,
-    required this.onTap,
-    this.badgeCount = 0,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppTheme.defaultBorderRadius),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: iconBgColor,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                alignment: Alignment.center,
-                child: Icon(icon, color: iconColor, size: 17),
-              ),
-              const HGapSm(),
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.textPrimaryColor(context),
-                  ),
-                ),
-              ),
-              if (badgeCount > 0) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: AppTheme.errorColor,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    '$badgeCount',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                const HGapSm(),
-              ],
-              Icon(
-                Icons.chevron_right_rounded,
-                color: AppTheme.textMutedColor(context),
-                size: 18,
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

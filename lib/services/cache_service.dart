@@ -145,6 +145,43 @@ class CacheService {
     return cache['notes_grid_view'] as bool? ?? true;
   }
 
+  Future<void> saveShowHiddenNotes(bool showHidden) async {
+    final cache = await _readCache();
+    cache['notes_show_hidden'] = showHidden;
+    await _writeCache(cache);
+  }
+
+  Future<bool> getShowHiddenNotes() async {
+    final cache = await _readCache();
+    return cache['notes_show_hidden'] as bool? ?? false;
+  }
+
+  Future<void> savePermissionSkipped(bool skipped) async {
+    final cache = await _readCache();
+    cache['permission_skipped'] = skipped;
+    await _writeCache(cache);
+  }
+
+  Future<bool> getPermissionSkipped() async {
+    final cache = await _readCache();
+    return cache['permission_skipped'] as bool? ?? false;
+  }
+
+  Future<void> saveWaterReminderTimes(List<String> times) async {
+    final cache = await _readCache();
+    cache['water_reminder_times'] = times;
+    await _writeCache(cache);
+  }
+
+  Future<List<String>> getWaterReminderTimes() async {
+    final cache = await _readCache();
+    final list = cache['water_reminder_times'] as List<dynamic>?;
+    if (list != null) {
+      return list.map((e) => e.toString()).toList();
+    }
+    return [];
+  }
+
   Future<void> saveExpenseCategories(List<Map<String, dynamic>> categories) async {
     final cache = await _readCache();
     cache['expense_categories'] = categories;
@@ -482,10 +519,33 @@ class CacheService {
     final cache = await _readCache();
     final raw = cache['hour_log_labels'];
     if (raw is List) {
-      return raw
+      final list = raw
           .whereType<Map>()
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
+      if (cache['hour_log_labels_social_seeded'] != true && list.isNotEmpty) {
+        final existingLower = {
+          for (final item in list)
+            (item['label']?.toString() ?? '').trim().toLowerCase(),
+        };
+        const additions = <Map<String, dynamic>>[
+          {'label': 'Call', 'icon': 'call_outlined', 'color': 0xFFEC4899},
+          {'label': 'Walking', 'icon': 'directions_walk_rounded', 'color': 0xFF10B981},
+          {'label': 'Friends', 'icon': 'groups_outlined', 'color': 0xFF3B82F6},
+          {'label': 'Family', 'icon': 'family_restroom_rounded', 'color': 0xFFEF4444},
+        ];
+        for (final entry in additions) {
+          final key = (entry['label'] as String).toLowerCase();
+          if (!existingLower.contains(key)) {
+            list.add(Map<String, dynamic>.from(entry));
+            existingLower.add(key);
+          }
+        }
+        cache['hour_log_labels'] = list;
+        cache['hour_log_labels_social_seeded'] = true;
+        await _writeCache(cache);
+      }
+      return list;
     }
     return [];
   }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_bg_color">#F2181C26</color>
+    <color name="widget_border_color">#2EFFFFFF</color>
+    <color name="widget_title_color">#FFFFFFFF</color>
+    <color name="widget_subtitle_color">#B3FFFFFF</color>
+    <color name="widget_progress_bg">#26FFFFFF</color>
+    <color name="widget_water_btn_text">#FF7DD3FC</color>
+</resources>

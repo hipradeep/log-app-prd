@@ -4,7 +4,6 @@ import 'package:intl/intl.dart' hide TextDirection;
 import '../theme/app_theme.dart';
 import '../widgets/app_spacers.dart';
 import '../widgets/full_screen_page.dart';
-import '../widgets/expandable_description.dart';
 import '../models/activity.dart';
 import '../widgets/app_popup_menu_button.dart';
 import '../widgets/app_text_action_button.dart';
@@ -1050,6 +1049,7 @@ class _AddActivityScreenState extends State<AddActivityScreen> with WidgetsBindi
 
   Widget _buildTypeDescription() {
     String description;
+    // ignore: unused_local_variable
     IconData icon;
     switch (_trackingType) {
       case 'multiple':

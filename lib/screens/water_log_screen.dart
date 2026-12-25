@@ -923,6 +923,7 @@ class _SelectedDayLogsSection extends StatelessWidget {
   }
 }
 
+// ignore: unused_element
 class _WaterRemindersTab extends StatelessWidget {
   const _WaterRemindersTab();
 

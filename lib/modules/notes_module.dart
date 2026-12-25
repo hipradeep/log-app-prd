@@ -59,3 +59,24 @@ class NotesModule implements AppModule {
     ];
   }
 }
+
+class _NoteJournalLogger implements JournalLogger {
+  final NoteService _noteService;
+
+  _NoteJournalLogger(this._noteService);
+
+  @override
+  Future<void> createEntry({
+    required String title,
+    required String body,
+    String? category,
+    Map<String, dynamic>? metadata,
+  }) {
+    return _noteService.createEntry(
+      title,
+      body,
+      '📝',
+      category == null ? const <String>[] : <String>[category],
+    );
+  }
+}

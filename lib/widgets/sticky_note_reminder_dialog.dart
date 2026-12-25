@@ -3,7 +3,6 @@ import 'package:google_fonts/google_fonts.dart';
 import '../models/note_entity.dart';
 import '../services/note_service.dart';
 import '../theme/app_theme.dart';
-import 'app_spacers.dart';
 
 class StickyNoteReminderDialog extends StatefulWidget {
   final List<NoteEntity> reminders;

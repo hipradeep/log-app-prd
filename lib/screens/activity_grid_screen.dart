@@ -4,8 +4,6 @@ import 'package:intl/intl.dart';
 import 'package:log/core/core_services.dart' hide Activity, CheckIn;
 import '../models/activity.dart';
 import '../models/check_in.dart';
-import '../services/activity_service.dart';
-import '../services/check_in_service.dart';
 import '../services/service_locator.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_spacers.dart';

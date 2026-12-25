@@ -13,7 +13,7 @@ class ManageQuickActionsScreen extends StatefulWidget {
 
 class _ManageQuickActionsScreenState extends State<ManageQuickActionsScreen> {
   final CacheService _cacheService = CacheService();
-  final List<String> _allActions = ['Focus 25m', 'Water 250ml', 'New note', 'Add transaction', 'Day planner', 'Priority planner'];
+  final List<String> _allActions = ['Focus 25m', 'Water 250ml', 'Fasting', 'Hour Log', 'New note', 'Add transaction', 'Day planner', 'Priority planner'];
   List<String> _enabledActions = [];
   bool _isLoading = true;
 
@@ -111,6 +111,14 @@ class _ManageQuickActionsScreenState extends State<ManageQuickActionsScreen> {
                       } else if (action == 'Water 250ml') {
                         emoji = '💧';
                         description = 'Hydration counter';
+                        accentColor = AppTheme.secondaryColor;
+                      } else if (action == 'Fasting') {
+                        emoji = '⏱️';
+                        description = 'Intermittent fasting tracker';
+                        accentColor = AppTheme.warningColor;
+                      } else if (action == 'Hour Log') {
+                        emoji = '⏰';
+                        description = 'Track hours across activities & apps';
                         accentColor = AppTheme.secondaryColor;
                       } else if (action == 'Add transaction') {
                         emoji = '💵';

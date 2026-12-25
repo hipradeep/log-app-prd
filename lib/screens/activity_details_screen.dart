@@ -233,13 +233,20 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
                           color: Colors.amber.withValues(alpha: 0.2),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: Text(
-                          '⭐ +${activity.points}',
-                          style: const TextStyle(
-                            color: Color(0xFFB45309),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.star_rounded, size: 12, color: Color(0xFFB45309)),
+                            const SizedBox(width: 3),
+                            Text(
+                              '+${activity.points}',
+                              style: const TextStyle(
+                                color: Color(0xFFB45309),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       if (!activity.isActive)
@@ -444,6 +451,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
     );
   }
 
+  // ignore: unused_element
   Widget _buildDateRangeProgressCard(Activity activity) {
     final start = activity.startDate;
     final end = activity.endDate;
@@ -693,6 +701,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
 
 
 
+  // ignore: unused_element
   Widget _buildHistoryTimeline(Activity activity, List<CheckIn> checkIns, List<Task> tasks) {
     final List<DateTime> last7Days = List.generate(7, (index) {
       final date = DateTime.now().subtract(Duration(days: index));
@@ -1117,6 +1126,7 @@ class _InactiveMaxStreakCard extends StatelessWidget {
     final today = DateTime(now.year, now.month, now.day);
     final dailyProgress =
         ActivityStreakCard.buildDailyProgressMap(activity, checkIns, tasks);
+    final skippedDays = ActivityStreakCard.buildSkippedDaysSet(checkIns);
     final (_, maxStreak) = ActivityStreakCard.computeStreaks(
       activity,
       checkIns,
@@ -1213,6 +1223,7 @@ class _ActivityMonthCalendarSection extends StatelessWidget {
     final targetMonth = DateTime(refDate.year, refDate.month, 1);
     final dailyProgress =
         ActivityStreakCard.buildDailyProgressMap(activity, checkIns, tasks);
+    final skippedDays = ActivityStreakCard.buildSkippedDaysSet(checkIns);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1244,6 +1255,7 @@ class _ActivityMonthCalendarSection extends StatelessWidget {
             monthLabel: _monthLabelFormat.format(targetMonth),
             today: today,
             dailyProgress: dailyProgress,
+            skippedDays: skippedDays,
           ),
         ),
         const VGapXs(),

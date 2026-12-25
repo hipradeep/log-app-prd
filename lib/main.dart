@@ -11,9 +11,10 @@ import 'controllers/theme_controller.dart';
 import 'controllers/cloud_backup_controller.dart';
 
 import 'services/notification_service.dart';
+import 'services/water_notification_sync.dart';
 import 'services/activity_notification_sync.dart';
+import 'services/cache_service.dart';
 import 'services/hive_service.dart';
-import 'services/database_service.dart';
 import 'services/service_locator.dart';
 import 'services/activity_service.dart';
 import 'services/navigation_service.dart';
@@ -37,9 +38,9 @@ void main() async {
 
   setupLocator();
 
-  // Initialize offline storage before any widget builds
+  // Initialize offline storage before any widget builds. SQLite opens
+  // lazily on first use (see DatabaseService) so it does not block startup.
   await HiveService.init();
-  await DatabaseService.instance.database;
 
   // Peek a pending home-widget action so a tap can skip the splash.
   final initialWidgetAction = await HomeWidgetService.peekInitialWidgetAction();
@@ -52,6 +53,16 @@ void main() async {
 
 void _initBackgroundServices() {
   Future.microtask(() async {
+    // Warm the Google Fonts cache so later screens don't block on a fetch.
+    try {
+      await GoogleFonts.pendingFonts([
+        AppTheme.bodyLarge,
+        AppTheme.headingSmall,
+      ]);
+    } catch (e) {
+      debugPrint("Failed to preload fonts: $e");
+    }
+
     // Deactivate finished activities on startup
     try {
       await getIt<ActivityService>().deactivateFinishedActivities();
@@ -64,6 +75,29 @@ void _initBackgroundServices() {
       await NotificationService.init();
     } catch (e) {
       debugPrint("Failed to initialize Notification Service: $e");
+    }
+
+    // Restore the daily journal reminder if it was enabled previously.
+    try {
+      if (await CacheService().getDailyReminder()) {
+        await NotificationService.scheduleDailyNotification(
+          id: 999,
+          title: 'Daily Journal Reminder 📝',
+          body: 'Time to record your daily thoughts and update your log!',
+          timeString: '09:00 PM',
+          skipPermissionCheck: true,
+        );
+      }
+    } catch (e) {
+      debugPrint("Failed to restore daily reminder: $e");
+    }
+
+    // Start the global water reminder scheduler (independent of which
+    // screens are open).
+    try {
+      WaterNotificationSync.init();
+    } catch (e) {
+      debugPrint("Failed to init WaterNotificationSync: $e");
     }
 
     // Start syncing activities/subtasks with native local notifications

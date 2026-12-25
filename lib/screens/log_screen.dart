@@ -298,25 +298,6 @@ class _LogScreenState extends State<LogScreen> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Sleek glowing mood container
-            Container(
-              width: 38,
-              height: 38,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppTheme.primaryColor.withValues(alpha: 0.1),
-                border: Border.all(
-                  color: AppTheme.primaryColor.withValues(alpha: 0.2),
-                  width: 1,
-                ),
-              ),
-              child: Text(
-                entry.mood,
-                style: const TextStyle(fontSize: 18),
-              ),
-            ),
-            const HGapMd(),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

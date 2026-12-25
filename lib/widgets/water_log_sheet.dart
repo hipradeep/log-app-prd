@@ -16,6 +16,7 @@ class WaterLogSheet extends StatefulWidget {
 
 class _WaterLogSheetState extends State<WaterLogSheet> {
   double _selectedAmount = 250.0;
+  bool _isSubmitting = false;
   late final WaterLogController _controller;
 
   final List<Map<String, dynamic>> _cups = [
@@ -35,6 +36,34 @@ class _WaterLogSheetState extends State<WaterLogSheet> {
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  Future<void> _handleLogPressed() async {
+    if (_isSubmitting) return;
+    final amount = _selectedAmount;
+    // Root navigator context stays valid after this sheet is popped, so the
+    // confirmation toast is never shown on a deactivated context.
+    final toastContext = Navigator.of(context, rootNavigator: true).context;
+    setState(() => _isSubmitting = true);
+    try {
+      await getIt<WaterService>().addWaterLog(amount);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      if (!toastContext.mounted) return;
+      AppToast.show(
+        context: toastContext,
+        message: 'Logged ${amount.toInt()} ml water! 💧',
+        backgroundColor: AppTheme.successColor,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      AppToast.show(
+        context: context,
+        message: 'Failed to log water: $e',
+        backgroundColor: AppTheme.errorColor,
+      );
+    }
   }
 
   @override
@@ -72,6 +101,7 @@ class _WaterLogSheetState extends State<WaterLogSheet> {
               selectedAmount: _selectedAmount,
               cups: _cups,
               onAmountSelected: (amount) {
+                if (_isSubmitting) return;
                 setState(() {
                   _selectedAmount = amount;
                 });
@@ -80,26 +110,7 @@ class _WaterLogSheetState extends State<WaterLogSheet> {
             const VGapLg(),
             // Log button
             ElevatedButton(
-              onPressed: () async {
-                try {
-                  final waterService = getIt<WaterService>();
-                  await waterService.addWaterLog(_selectedAmount);
-                  if (!context.mounted) return;
-                  Navigator.pop(context);
-                  AppToast.show(
-                    context: context,
-                    message: 'Logged ${_selectedAmount.toInt()} ml water! 💧',
-                    backgroundColor: AppTheme.successColor,
-                  );
-                } catch (e) {
-                  if (!context.mounted) return;
-                  AppToast.show(
-                    context: context,
-                    message: 'Failed to log water: $e',
-                    backgroundColor: AppTheme.errorColor,
-                  );
-                }
-              },
+              onPressed: _isSubmitting ? null : _handleLogPressed,
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.blue.shade400,
                 minimumSize: const Size(double.infinity, 52),
@@ -107,14 +118,37 @@ class _WaterLogSheetState extends State<WaterLogSheet> {
                   borderRadius: BorderRadius.circular(26),
                 ),
               ),
-              child: Text(
-                'Log ${_selectedAmount.toInt()} ml',
-                style: AppTheme.headingSmall.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                ),
-              ),
+              child: _isSubmitting
+                  ? const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        ),
+                        SizedBox(width: 10),
+                        Text(
+                          'Logging...',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                          ),
+                        ),
+                      ],
+                    )
+                  : Text(
+                      'Log ${_selectedAmount.toInt()} ml',
+                      style: AppTheme.headingSmall.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
             ),
             const VGapMd(),
           ],

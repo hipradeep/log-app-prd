@@ -849,7 +849,7 @@ class _PhoneAppUsageSheetState extends State<_PhoneAppUsageSheet> {
                   physics: const BouncingScrollPhysics(),
                   padding: EdgeInsets.fromLTRB(20, 12, 20, safeBottom + 24),
                   itemCount: _apps.length,
-                  separatorBuilder: (_, __) => const VGapSm(),
+                  separatorBuilder: (_, _) => const VGapSm(),
                   itemBuilder: (context, index) {
                     final info = _apps[index];
                     return InkWell(

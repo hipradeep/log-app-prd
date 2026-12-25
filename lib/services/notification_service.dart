@@ -86,6 +86,28 @@ class NotificationService {
   static const MethodChannel _activityReminderChannel =
       MethodChannel('com.pradeepapp.log/activity_reminder');
 
+  /// Replaces all native activity reminders with [schedules].
+  ///
+  /// Each entry: {id, title, subtitle, triggerAt (ms), repeatDaily, timeLabel}.
+  static Future<void> syncActivityReminders(List<Map<String, dynamic>> schedules) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _activityReminderChannel.invokeMethod('setSchedules', {'schedules': schedules});
+    } catch (e) {
+      debugPrint('syncActivityReminders error: $e');
+    }
+  }
+
+  /// Cancels every native activity reminder.
+  static Future<void> cancelActivityReminders() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _activityReminderChannel.invokeMethod('cancelAll');
+    } catch (e) {
+      debugPrint('cancelActivityReminders error: $e');
+    }
+  }
+
   /// Activity id from the reminder notification that launched the app, if any.
   static Future<String?> getInitialActivityReminderId() async {
     if (!Platform.isAndroid) return null;
@@ -291,13 +313,28 @@ class NotificationService {
     }
   }
 
+  static bool _timeZoneDataInitialized = false;
+  static String? _cachedTimeZoneName;
+
   /// Initializes timezone data and sets the local location dynamically
-  /// based on the device's current UTC offset.
+  /// based on the device's current UTC offset. The database load and the
+  /// detected location are cached, re-detecting only if the offset changed.
   static Future<void> _initializeTimeZone() async {
     try {
-      tz.initializeTimeZones();
-      final detectedName = _detectTimeZoneName();
-      tz.setLocalLocation(tz.getLocation(detectedName));
+      if (!_timeZoneDataInitialized) {
+        tz.initializeTimeZones();
+        _timeZoneDataInitialized = true;
+      }
+
+      final now = DateTime.now();
+      final offsetMs = now.timeZoneOffset.inMilliseconds;
+      final nowMs = now.millisecondsSinceEpoch;
+      var name = _cachedTimeZoneName;
+      if (name == null || tz.getLocation(name).timeZone(nowMs).offset != offsetMs) {
+        name = _detectTimeZoneName();
+        _cachedTimeZoneName = name;
+      }
+      tz.setLocalLocation(tz.getLocation(name));
     } catch (e) {
       debugPrint('NotificationService _initializeTimeZone error: $e. Falling back to UTC.');
       try {
@@ -321,33 +358,77 @@ class NotificationService {
     return 'UTC'; // Fallback
   }
 
-  static bool _isRequestingPermission = false;
+  static Future<bool>? _pendingPermissionRequest;
 
-  /// Request permissions for showing notifications.
-  /// Note: Opening app settings when denied is intentionally omitted here;
-  /// that action is handled explicitly in permission_screen.dart.
-  static Future<bool> requestPermissions() async {
-    if (_isRequestingPermission) {
-      return false;
-    }
-    _isRequestingPermission = true;
-    try {
-      final androidImpl = _androidImplementation ??=
+  static AndroidFlutterLocalNotificationsPlugin? get _androidImpl =>
+      _androidImplementation ??=
           _notificationsPlugin.resolvePlatformSpecificImplementation<
               AndroidFlutterLocalNotificationsPlugin>();
-      
-      if (androidImpl != null) {
-        final granted = await androidImpl.requestNotificationsPermission();
-        await androidImpl.requestExactAlarmsPermission();
-        return (granted ?? false);
-      }
-      return false;
+
+  /// Requests the POST_NOTIFICATIONS permission (Android 13+).
+  ///
+  /// Concurrent callers share the same in-flight request request instead of
+  /// being told "denied" while the system dialog is still open.
+  /// Note: Opening app settings when denied is intentionally omitted here;
+  /// that action is handled explicitly by the UI (main page prompt / settings).
+  static Future<bool> requestPermissions() {
+    return _pendingPermissionRequest ??=
+        _requestPermissionsInternal().whenComplete(() {
+      _pendingPermissionRequest = null;
+    });
+  }
+
+  static Future<bool> _requestPermissionsInternal() async {
+    try {
+      final androidImpl = _androidImpl;
+      if (androidImpl == null) return true;
+      final granted = await androidImpl.requestNotificationsPermission();
+      return granted ?? false;
     } catch (e, s) {
       debugPrint('NotificationService requestPermissions error: $e\n$s');
       return false;
-    } finally {
-      _isRequestingPermission = false;
     }
+  }
+
+  /// Requests permission to schedule exact alarms (Android 12+).
+  ///
+  /// Only call this from an explicit user action: on Android 14+ it opens a
+  /// system settings screen. Scheduling itself falls back to inexact alarms.
+  static Future<bool> requestExactAlarmsPermission() async {
+    try {
+      final androidImpl = _androidImpl;
+      if (androidImpl == null) return true;
+      return await androidImpl.requestExactAlarmsPermission() ?? false;
+    } catch (e, s) {
+      debugPrint('NotificationService requestExactAlarmsPermission error: $e\n$s');
+      return false;
+    }
+  }
+
+  /// Whether the OS currently allows this app to post notifications.
+  static Future<bool> areNotificationsEnabled() async {
+    try {
+      final androidImpl = _androidImpl;
+      if (androidImpl == null) return true;
+      return await androidImpl.areNotificationsEnabled() ?? true;
+    } catch (e, s) {
+      debugPrint('NotificationService areNotificationsEnabled error: $e\n$s');
+      return true;
+    }
+  }
+
+  /// Stable, collision-resistant 31-bit notification id derived from [key].
+  ///
+  /// FNV-1a keeps ids identical across runs and Dart SDK upgrades, unlike
+  /// `String.hashCode`, so previously scheduled notifications can always be
+  /// found and cancelled later.
+  static int notificationIdFor(String key) {
+    var hash = 0x811C9DC5;
+    for (final unit in key.codeUnits) {
+      hash ^= unit;
+      hash = (hash * 0x01000193) & 0xFFFFFFFF;
+    }
+    return hash & 0x7FFFFFFF;
   }
 
   /// Robust parser for different time formats (e.g. 5:03 PM, 17:03, etc.)
